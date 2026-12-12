@@ -96,7 +96,7 @@ func (p *openAIPromptCacheComparison) observe(payload []byte, eventType string) 
 		response = nested
 	}
 	status := response.Get("status").String()
-	if status != "completed" && !(status == "" && eventType == "response.completed") {
+	if status != "completed" && (status != "" || eventType != "response.completed") {
 		return
 	}
 	id := response.Get("id").String()

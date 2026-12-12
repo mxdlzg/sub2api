@@ -407,12 +407,12 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 			probeBody := s.readUpstreamErrorBody(resp)
 			_ = resp.Body.Close()
 			resp.Body = io.NopCloser(bytes.NewReader(probeBody))
-		if retryBody := cacheAttempt.rollback(resp.StatusCode, body, probeBody); retryBody != nil && rejectedFieldRetryState.Allow(retryBody) {
-			body = retryBody
-			logger.LegacyPrintf("service.openai_gateway", "[OpenAI] Retrying without gateway cache overrides (account_id=%d)", account.ID)
-			continue
-		}
-		if retryBody, reason, changed, retryErr := normalizeOpenAIResponsesRejectedFieldRetryBody(resp.StatusCode, body, probeBody); retryErr != nil {
+			if retryBody := cacheAttempt.rollback(resp.StatusCode, body, probeBody); retryBody != nil && rejectedFieldRetryState.Allow(retryBody) {
+				body = retryBody
+				logger.LegacyPrintf("service.openai_gateway", "[OpenAI] Retrying without gateway cache overrides (account_id=%d)", account.ID)
+				continue
+			}
+			if retryBody, reason, changed, retryErr := normalizeOpenAIResponsesRejectedFieldRetryBody(resp.StatusCode, body, probeBody); retryErr != nil {
 				return nil, fmt.Errorf("normalize passthrough rejected Responses field retry body: %w", retryErr)
 			} else if changed && rejectedFieldRetryState.Allow(retryBody) {
 				body = retryBody
