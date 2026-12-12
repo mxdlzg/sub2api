@@ -4,6 +4,10 @@
 
 # Sub2API
 
+**Codex cache fork** · [Maintained branch](https://github.com/mxdlzg/sub2api/tree/fix/codex-cache-v2) · [Deployment and cache settings (中文)](https://github.com/mxdlzg/sub2api/blob/fix/codex-cache-v2/docs/CACHEFIX.md) · [Daily upstream report](https://github.com/mxdlzg/sub2api/issues/1)
+
+`ghcr.io/mxdlzg/sub2api:cachefix` (stable) · `ghcr.io/mxdlzg/sub2api:cachefix-preview` (candidate)
+
 [![Go](https://img.shields.io/badge/Go-1.27.0-00ADD8.svg)](https://golang.org/)
 [![Vue](https://img.shields.io/badge/Vue-3.4+-4FC08D.svg)](https://vuejs.org/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-15+-336791.svg)](https://www.postgresql.org/)

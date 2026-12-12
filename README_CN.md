@@ -4,6 +4,10 @@
 
 # Sub2API
 
+**Codex 缓存版** · [维护分支](https://github.com/mxdlzg/sub2api/tree/fix/codex-cache-v2) · [部署与缓存设置](https://github.com/mxdlzg/sub2api/blob/fix/codex-cache-v2/docs/CACHEFIX.md) · [每日上游追踪](https://github.com/mxdlzg/sub2api/issues/1)
+
+`ghcr.io/mxdlzg/sub2api:cachefix`（稳定版） · `ghcr.io/mxdlzg/sub2api:cachefix-preview`（候选版）
+
 [![Go](https://img.shields.io/badge/Go-1.27.0-00ADD8.svg)](https://golang.org/)
 [![Vue](https://img.shields.io/badge/Vue-3.4+-4FC08D.svg)](https://vuejs.org/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-15+-336791.svg)](https://www.postgresql.org/)
