@@ -127,6 +127,13 @@
         </div>
       </div>
 
+      <OpenAIPromptCacheFields
+        v-if="allOpenAIPassthroughCapable"
+        v-model:policy="openAIPromptCache.policy"
+        v-model:diagnostics="openAIPromptCache.diagnostics"
+        bulk
+      />
+
       <!-- OpenAI Codex namespace 工具摊平（兼容开关，仅 OAuth） -->
       <div
         v-if="allOpenAIOAuthOnly"
@@ -1592,6 +1599,8 @@ import {
 } from '@/components/account/credentialsBuilder'
 import GrokBaseUrlPresets from '@/components/account/GrokBaseUrlPresets.vue'
 import OpenAIImageSizeTiersField from '@/components/account/OpenAIImageSizeTiersField.vue'
+import OpenAIPromptCacheFields from '@/components/account/OpenAIPromptCacheFields.vue'
+import type { OpenAIPromptCacheSettings } from '@/components/account/openaiPromptCache'
 import {
   OPENAI_IMAGE_SIZE_TIERS,
   OPENAI_IMAGE_SIZE_TIERS_EXTRA_KEY,
@@ -1758,6 +1767,7 @@ const enableOpenAIPassthrough = ref(false)
 const enableOpenAIPassthroughModelFilter = ref(false)
 const enableOpenAIFlattenNamespaces = ref(false)
 const enableOpenAILongContextBilling = ref(false)
+const openAIPromptCache = ref<OpenAIPromptCacheSettings>({ policy: '', diagnostics: null })
 const enableOpenAIImageSizeTiers = ref(false)
 const enableOpenAIEndpointCapabilities = ref(false)
 const enableOpenAIResponsesMode = ref(false)
@@ -2100,6 +2110,12 @@ const buildUpdatePayload = (): Record<string, unknown> | null => {
     ensureExtra().openai_passthrough_model_filter = openaiPassthroughModelFilterEnabled.value
   }
 
+  if (allOpenAIPassthroughCapable.value) {
+    const { policy, diagnostics } = openAIPromptCache.value
+    if (policy !== '') ensureExtra().openai_prompt_cache_policy = policy
+    if (diagnostics !== null) ensureExtra().openai_prompt_cache_diagnostics = diagnostics
+  }
+
   // 同时校验可见性：勾选后又改了目标筛选条件时，不应把该键写到非 OAuth 账号上
   if (enableOpenAIFlattenNamespaces.value && allOpenAIOAuthOnly.value) {
     const extra = ensureExtra()
@@ -2328,6 +2344,7 @@ const handleSubmit = async () => {
     enableBaseUrl.value ||
     enableOpenAIPassthrough.value ||
     (enableOpenAIPassthroughModelFilter.value && allOpenAIPassthroughCapable.value) ||
+    (allOpenAIPassthroughCapable.value && (openAIPromptCache.value.policy !== '' || openAIPromptCache.value.diagnostics !== null)) ||
     enableOpenAIFlattenNamespaces.value ||
     (enableOpenAILongContextBilling.value && allOpenAIPassthroughCapable.value) ||
     (enableOpenAIImageSizeTiers.value && allOpenAIPassthroughCapable.value) ||
@@ -2496,6 +2513,7 @@ watch(
       enableOpenAIPassthroughModelFilter.value = false
       enableOpenAIFlattenNamespaces.value = false
       enableOpenAILongContextBilling.value = false
+      openAIPromptCache.value = { policy: '', diagnostics: null }
       enableOpenAIImageSizeTiers.value = false
       enableOpenAIEndpointCapabilities.value = false
       enableOpenAIResponsesMode.value = false

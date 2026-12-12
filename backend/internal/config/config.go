@@ -1119,7 +1119,7 @@ type GatewayConfig struct {
 	// 默认关闭，避免纯文本 Codex 请求被意外改写；显式携带 image_generation 工具的请求仍按分组能力转发。
 	CodexImageGenerationBridgeEnabled bool `mapstructure:"codex_image_generation_bridge_enabled"`
 	// ForcedCodexInstructionsTemplateFile: 服务端强制 Codex 指令的模板文件路径。
-	// GPT-6.2 完整请求写入首条 developer 消息。续链和旧模型使用顶层 instructions。
+	// GPT-6.2 及更新的受支持模型在完整请求中写入首条 developer 消息。续链和旧模型使用顶层 instructions。
 	// 在模板中引用 {{ .ExistingInstructions }} 可以保留客户端指令。
 	ForcedCodexInstructionsTemplateFile string `mapstructure:"forced_codex_instructions_template_file"`
 	// ForcedCodexInstructionsTemplate: 启动时从模板文件读取并缓存的模板内容。

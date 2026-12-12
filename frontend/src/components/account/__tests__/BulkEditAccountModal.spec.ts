@@ -492,6 +492,31 @@ describe('BulkEditAccountModal', () => {
     })
   })
 
+  it('批量设置缓存时长或关闭诊断时，各自独立更新', async () => {
+    const targets = { selectedPlatforms: ['openai'], selectedTypes: ['oauth', 'apikey'] }
+    const policy = mountModal(targets)
+    await policy.get('[data-testid="openai-prompt-cache-policy"]').setValue('force_12h')
+    await policy.get('#bulk-edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(adminAPI.accounts.bulkUpdate).toHaveBeenLastCalledWith([1, 2], {
+      extra: { openai_prompt_cache_policy: 'force_12h' }
+    })
+    policy.unmount()
+
+    const diagnostics = mountModal(targets)
+    await diagnostics.get('[data-testid="openai-prompt-cache-diagnostics"]').setValue('false')
+    await diagnostics.get('#bulk-edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(adminAPI.accounts.bulkUpdate).toHaveBeenLastCalledWith([1, 2], {
+      extra: { openai_prompt_cache_diagnostics: false }
+    })
+    diagnostics.unmount()
+
+    const mixed = mountModal({ ...targets, selectedPlatforms: ['openai', 'anthropic'] })
+    expect(mixed.find('[data-testid="openai-prompt-cache-policy"]').exists()).toBe(false)
+    mixed.unmount()
+  })
+
   it('生图尺寸档位独立启用，全选时提交空列表表示不限', async () => {
     const restricted = mountModal({
       selectedPlatforms: ['openai'],

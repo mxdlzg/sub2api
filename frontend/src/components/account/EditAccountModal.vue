@@ -2087,6 +2087,12 @@
         </label>
       </div>
 
+      <OpenAIPromptCacheFields
+        v-if="account?.platform === 'openai' && (account.type === 'oauth' || account.type === 'setup-token' || account.type === 'apikey')"
+        v-model:policy="openAIPromptCache.policy"
+        v-model:diagnostics="openAIPromptCache.diagnostics"
+      />
+
       <!-- OpenAI Codex namespace 工具摊平（兼容开关，仅 OAuth） -->
       <div
         v-if="account?.platform === 'openai' && account?.type === 'oauth'"
@@ -3480,6 +3486,8 @@ import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import UpstreamRequestIdHeaderField from '@/components/account/UpstreamRequestIdHeaderField.vue'
 import UpstreamGroupSyncButton from '@/components/account/UpstreamGroupSyncButton.vue'
 import OpenAIImageSizeTiersField from '@/components/account/OpenAIImageSizeTiersField.vue'
+import OpenAIPromptCacheFields from '@/components/account/OpenAIPromptCacheFields.vue'
+import { applyOpenAIPromptCache, readOpenAIPromptCache } from '@/components/account/openaiPromptCache'
 import {
   OPENAI_IMAGE_SIZE_TIERS,
   applyOpenAIImageSizeTiersToExtra,
@@ -4245,6 +4253,7 @@ const customBaseUrl = ref('')
 
 // OpenAI 自动透传开关（OAuth/API Key）
 const openaiPassthroughEnabled = ref(false)
+const openAIPromptCache = ref(readOpenAIPromptCache())
 const openaiPassthroughModelFilterEnabled = ref(false)
 // OpenAI Codex namespace 工具摊平兼容开关（仅 OAuth），缺省关闭即原样保留
 const openaiFlattenNamespacesEnabled = ref(false)
@@ -4771,6 +4780,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
     upstreamBillingAutoProbeEnabled.value && extra?.upstream_billing_rate_sync_enabled === true
 
   // Load OpenAI passthrough toggle (OpenAI OAuth/SetupToken/API Key)
+  openAIPromptCache.value = readOpenAIPromptCache(extra)
   openaiPassthroughEnabled.value = false
   openaiPassthroughModelFilterEnabled.value = false
   openaiFlattenNamespacesEnabled.value = false
@@ -6384,6 +6394,7 @@ const handleSubmit = async () => {
       }
       delete newExtra.responses_websockets_v2_enabled
       delete newExtra.openai_ws_enabled
+      applyOpenAIPromptCache(newExtra, openAIPromptCache.value)
       if (openaiPassthroughEnabled.value) {
         newExtra.openai_passthrough = true
       } else {

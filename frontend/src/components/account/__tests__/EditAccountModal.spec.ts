@@ -382,6 +382,32 @@ describe('EditAccountModal', () => {
     wrapper.unmount()
   })
 
+  it.each(['oauth', 'setup-token', 'apikey'])('restores and clears prompt caching on %s accounts', async type => {
+    const account = buildAccount()
+    account.type = type
+    account.extra = {
+      openai_passthrough: true,
+      openai_prompt_cache_policy: 'mixed',
+      openai_prompt_cache_diagnostics: true
+    }
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+    const wrapper = mountModal(account)
+    const policy = wrapper.get<HTMLSelectElement>('[data-testid="openai-prompt-cache-policy"]')
+    const diagnostics = wrapper.get<HTMLInputElement>('[data-testid="openai-prompt-cache-diagnostics"]')
+    expect(policy.element.value).toBe('mixed')
+    expect(diagnostics.element.checked).toBe(true)
+    await policy.setValue('inherit')
+    await diagnostics.setValue(false)
+    await wrapper.get('#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    const extra = updateAccountMock.mock.calls[0]?.[1]?.extra
+    expect(extra).toHaveProperty('openai_passthrough', true)
+    expect(extra).not.toHaveProperty('openai_prompt_cache_policy')
+    expect(extra).not.toHaveProperty('openai_prompt_cache_diagnostics')
+    wrapper.unmount()
+  })
+
   it('loads the saved model filter and removes it when passthrough is disabled', async () => {
     const account = buildAccount()
     account.extra = { openai_passthrough: true, openai_passthrough_model_filter: true }

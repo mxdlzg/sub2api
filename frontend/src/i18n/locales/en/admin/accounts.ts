@@ -673,6 +673,19 @@ export default {
         oauthPassthroughDesc:
           'When enabled, this OpenAI account uses automatic passthrough: the gateway forwards request/response as-is and only swaps auth, while keeping billing/concurrency/audit and necessary safety filtering.',
         passthroughModelFilter: 'Filter passthrough accounts by model',
+        promptCache: {
+          policy: 'Responses prompt cache lifetime',
+          unchanged: 'Keep each account’s setting',
+          inherit: 'Follow the client',
+          default_30m: 'Use 30 minutes if the client omits the lifetime',
+          default_12h: 'Use 12 hours if the client omits the lifetime',
+          force_12h: 'Override the request lifetime with 12 hours',
+          mixed: 'Mixed (12 hours for developer instructions, 30 minutes by default elsewhere)',
+          mixedHint: 'Add a 12-hour breakpoint to leading developer text in the initial input. Keep client settings if the client specifies a lifetime, any breakpoints or explicit mode.',
+          cost: 'For GPT-5.6 and GPT-6 models. Public API cache writes cost 1.25× the regular input rate for 30 minutes and 2.5× for 12 hours. Reads cost the same for both.',
+          diagnostics: 'Enable prompt cache diagnostics',
+          diagnosticsHint: 'For HTTP requests including SSE, compare with a prior response when available and log upstream diagnostics on the server. Codex OAuth and third-party providers may not support custom lifetimes or diagnostics.'
+        },
         passthroughModelFilterDesc:
           'Use the account model whitelist and mapping source names to select this account. Mapping targets do not rename passthrough requests. An empty list allows all models. Disabled by default.',
         flattenNamespaces: 'Flatten Codex namespace tools (compatibility)',

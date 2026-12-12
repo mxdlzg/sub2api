@@ -677,7 +677,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		if requestView.HasSafetyIdentifier {
 			markPatchDelete("safety_identifier")
 		}
-		if requestView.HasPromptCacheOptions {
+		if requestView.HasPromptCacheOptions && !supportsOpenAIPromptCacheOptions(account, upstreamModel) {
 			markPatchDelete("prompt_cache_options")
 		}
 	}
@@ -852,6 +852,13 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	// 命中 WS 时仅走 WebSocket Mode；不再自动回退 HTTP。
 	if wsDecision.Transport == OpenAIUpstreamTransportResponsesWebsocketV2 {
 		// WS 分支需要结构化 payload 与重连恢复，命中后再触发 full-map decode。
+		if !isCompactRequest {
+			if next := applyOpenAIPromptCachePolicy(account, upstreamModel, body); !bytes.Equal(next, body) {
+				body = next
+				requestView = newOpenAIRequestView(body)
+				reqBody = nil
+			}
+		}
 		wsReqBody, err := ensureReqBody()
 		if err != nil {
 			return nil, err
@@ -1096,6 +1103,11 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		firstOutputTimeout = s.openAIFirstOutputTimeout(reasoningEffortValue)
 	}
 
+	body, cacheAttempt := s.prepareHTTPPromptCache(c, account, upstreamModel, body, isCompactRequest)
+	if cacheAttempt.edited != nil {
+		requestView = newOpenAIRequestView(body)
+		reqBody = nil
+	}
 	httpInvalidEncryptedContentRetryTried := false
 	compactModelFallbackRetried := false
 	agentTaskRecoveryTried := false
@@ -1225,6 +1237,13 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 					continue
 				}
 				logger.LegacyPrintf("service.openai_gateway", "[OpenAI] Skip non-WSv2 invalid_encrypted_content retry because encrypted reasoning items are missing (account: %s)", account.Name)
+			}
+			if retryBody := cacheAttempt.rollback(resp.StatusCode, body, respBody); retryBody != nil && rejectedFieldRetryState.Allow(retryBody) {
+				body = retryBody
+				requestView = newOpenAIRequestView(body)
+				reqBody = nil
+				logger.LegacyPrintf("service.openai_gateway", "[OpenAI] Retrying without gateway cache overrides (account_id=%d)", account.ID)
+				continue
 			}
 			if retryBody, reason, changed, retryErr := normalizeOpenAIResponsesRejectedFieldRetryBody(resp.StatusCode, body, respBody); retryErr != nil {
 				return nil, fmt.Errorf("normalize rejected Responses field retry body: %w", retryErr)
@@ -1396,6 +1415,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			searchCount = nonStreamResult.searchCount
 		}
 		s.bindHTTPResponseAccount(ctx, c, account, responseID)
+		s.recordPromptCacheComparison(c, account, usage)
 
 		// Extract and save Codex usage snapshot from response headers (for OAuth accounts).
 		// 排除 spark 影子:其 codex_* 仅由 QueryUsage(/wham/usage bengalfox)更新(外审第7轮 P1)。

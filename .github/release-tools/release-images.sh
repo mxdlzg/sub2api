@@ -30,7 +30,11 @@ if [[ ${DRY_RUN:-false} != true && ${SIMPLE_RELEASE:-false} != true ]]; then
   major=${RELEASE_VERSION%%.*}
   minor=${RELEASE_VERSION#*.}; minor=${minor%%.*}
   for registry in "${registries[@]}"; do
-    docker buildx imagetools create \
+    aliases=()
+    if [[ "$GITHUB_REPOSITORY" == mxdlzg/sub2api && "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-cachefix\.[0-9]+$ ]]; then
+      aliases+=(--tag "$registry:cachefix-preview" --tag "$registry:cachefix")
+    fi
+    docker buildx imagetools create "${aliases[@]}" \
       --tag "$registry:$RELEASE_VERSION" --tag "$registry:latest" \
       --tag "$registry:$major.$minor" --tag "$registry:$major" \
       "$registry:$RELEASE_VERSION-amd64" "$registry:$RELEASE_VERSION-arm64"

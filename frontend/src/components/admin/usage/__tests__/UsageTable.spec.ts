@@ -145,6 +145,24 @@ const baseImageRow = {
 }
 
 describe('admin UsageTable tooltip', () => {
+  it('counts cache writes exactly once in the prompt hit rate and shows reported write durations', () => {
+    const row = {
+      ...baseImageRow, image_count: 0, billing_mode: 'token', input_tokens: 100, output_tokens: 1000,
+      cache_read_tokens: 700, cache_creation_tokens: 200, cache_creation_30m_tokens: 180, cache_creation_12h_tokens: 20,
+    }
+    const wrapper = mount(UsageTable, {
+      props: { data: [row], loading: false, columns: [] },
+      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
+    })
+    try {
+      expect(wrapper.text()).toContain('70.0%')
+      expect(wrapper.text()).toContain('30m')
+      expect(wrapper.text()).toContain('12h')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('shows the two OpenAI cache-write buckets without Anthropic lifetime labels', async () => {
     const row = { ...baseImageRow, image_count: 0, billing_mode: 'token', cache_creation_tokens: 2399, cache_creation_30m_tokens: 9, cache_creation_12h_tokens: 2390 }
     const wrapper = mount(UsageTable, {

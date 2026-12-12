@@ -264,6 +264,30 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     wrapper.unmount()
   })
 
+  it('leaves prompt caching to the client by default and supports an opt-in TTL and diagnostics', async () => {
+    const initial = await submitApiKeyAccount('openai')
+    const extra = createAccountMock.mock.calls[0]?.[0]?.extra
+    expect(extra).not.toHaveProperty('openai_prompt_cache_policy')
+    expect(extra).not.toHaveProperty('openai_prompt_cache_diagnostics')
+    initial.unmount()
+
+    createAccountMock.mockClear()
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'OpenAI')
+    await selectButtonByText(wrapper, 'API Key')
+    await wrapper.get('[data-tour="account-form-name"]').setValue('cached')
+    await wrapper.get('form input[type="password"]').setValue('synthetic-key')
+    await wrapper.get('[data-testid="openai-prompt-cache-policy"]').setValue('default_12h')
+    await wrapper.get('[data-testid="openai-prompt-cache-diagnostics"]').setValue(true)
+    await wrapper.get('#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(createAccountMock.mock.calls[0]?.[0]?.extra).toMatchObject({
+      openai_prompt_cache_policy: 'default_12h',
+      openai_prompt_cache_diagnostics: true
+    })
+    wrapper.unmount()
+  })
+
   it('can create a passthrough account with model filtering enabled', async () => {
     const wrapper = mountModal()
     await selectButtonByText(wrapper, 'OpenAI')

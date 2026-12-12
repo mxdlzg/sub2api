@@ -334,9 +334,9 @@ gateway:
   # Optional: template file for server-provided Codex instructions.
   # 可选：用于设置服务端 Codex 指令的模板文件路径。
   #
-  # This applies to `/v1/messages -> Responses/Codex`. Full GPT-6.2 requests
+  # This applies to `/v1/messages -> Responses/Codex`. Full GPT-6.2 and GPT-6.3 requests
   # use the first developer message. Older models and continuations use top-level instructions.
-  # 该模板作用于 `/v1/messages -> Responses/Codex`。GPT-6.2 完整请求写入首条
+  # 该模板作用于 `/v1/messages -> Responses/Codex`。GPT-6.2 和 GPT-6.3 完整请求写入首条
   # developer 消息。旧模型和续链请求使用顶层 instructions。
   #
   # The template can reference:
