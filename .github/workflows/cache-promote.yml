@@ -1,0 +1,106 @@
+name: Promote tested cachefix image
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Full fix/codex-cache-v2 commit with successful CI and preview runs
+        type: string
+        required: true
+
+concurrency:
+  group: release-${{ github.repository }}
+  cancel-in-progress: false
+
+permissions:
+  actions: read
+  contents: write
+  packages: write
+
+jobs:
+  promote:
+    if: github.repository == 'mxdlzg/sub2api' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SHA: ${{ inputs.sha }}
+      IMAGE: ghcr.io/mxdlzg/sub2api
+    steps:
+      - name: Require the exact tip and successful push workflows
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
+          branch=fix/codex-cache-v2
+          repo="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$repo/commits/$branch" --jq .sha)" = "$SHA"
+          for name in backend-ci.yml release.yml; do
+            run=$(gh api "$repo/actions/workflows/$name/runs?head_sha=$SHA&event=push" |
+              jq -er --arg branch "$branch" --arg sha "$SHA" '
+                [.workflow_runs[] | select(.head_branch == $branch and .head_sha == $sha)][0]
+                | select(.conclusion == "success") | .id')
+            echo "$name: $run"
+            if [[ "$name" == release.yml ]]; then echo "preview=$run" >> "$GITHUB_OUTPUT"; fi
+          done
+          version=$(gh api "$repo/contents/backend/cmd/server/VERSION?ref=$SHA" --jq .content | base64 -d)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-cachefix\.[0-9]+$ ]]
+          test "$(gh api "$repo/git/matching-refs/tags/v$version" --jq 'length')" = 0
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.verify.outputs.preview }}
+          pattern: release-binary-*
+          path: artifacts
+          merge-multiple: true
+      - name: Check release archives without executing them
+        shell: bash
+        working-directory: artifacts
+        run: |
+          set -euo pipefail
+          for target in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64 windows-amd64; do
+            ext=tar.gz
+            if [[ "$target" == windows-* ]]; then ext=zip; fi
+            archive="sub2api_${VERSION}_${target/-/_}.$ext"
+            hash=$(jq -er --arg sha "$SHA" --arg version "$VERSION" --arg file "$archive" '
+              select(.sha == $sha and .version == $version and .archive == $file)
+              | .sha256 | select(test("^[a-f0-9]{64}$"))' "manifest-$target.json")
+            echo "$hash  $archive" >> checksums.txt
+          done
+          sha256sum --check checksums.txt
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ github.token }}
+      - name: Pin the preview index, verify OCI labels and promote
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          digest=$(docker buildx imagetools inspect "$IMAGE:cachefix-preview" | awk '$1=="Digest:" {print $2}')
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          docker buildx imagetools inspect --raw "$IMAGE@$digest" > index.json
+          for arch in amd64 arm64; do
+            child=$(jq -er --arg arch "$arch" '.manifests[] |
+              select(.platform.os=="linux" and .platform.architecture==$arch) | .digest' index.json)
+            [[ "$child" =~ ^sha256:[a-f0-9]{64}$ ]]
+            docker pull --platform "linux/$arch" "$IMAGE@$child"
+            docker image inspect "$IMAGE@$child" | jq -e --arg sha "$SHA" --arg v "$VERSION" --arg arch "$arch" '
+              .[0] | .Architecture == $arch and .Os == "linux" and
+              .Config.Labels["org.opencontainers.image.revision"] == $sha and
+              .Config.Labels["org.opencontainers.image.version"] == $v'
+          done
+          docker buildx imagetools create -t "$IMAGE:$VERSION" -t "$IMAGE:cachefix" -t "$IMAGE:latest" "$IMAGE@$digest"
+          for tag in "$VERSION" cachefix latest; do
+            test "$(docker buildx imagetools inspect "$IMAGE:$tag" | awk '$1=="Digest:" {print $2}')" = "$digest"
+          done
+          echo "$IMAGE:$VERSION $digest" >> "$GITHUB_STEP_SUMMARY"
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$SHA" --title "Sub2API $VERSION" \
+            --notes "GHCR $IMAGE:$VERSION (linux/amd64, linux/arm64) · $digest · source $SHA" \
+            artifacts/checksums.txt artifacts/sub2api_*.tar.gz artifacts/sub2api_*.zip
