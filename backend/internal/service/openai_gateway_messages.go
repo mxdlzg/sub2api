@@ -376,6 +376,7 @@ func (s *OpenAIGatewayService) ForwardAsAnthropic(
 	// 转换路径（Anthropic Messages 入站 → Responses 出站）独立补齐，模型映射与服务层
 	// 改写全部完成后、构建上游请求前最后一次改写 body。
 	responsesBody = ollamaCloudClampResponsesMaxOutputTokensBody(account, upstreamModel, responsesBody)
+	responsesBody, cacheAttempt := prepareCompatPromptCache(ctx, account, upstreamModel, responsesBody)
 
 	// 5. Get access token
 	token, _, err := s.getRequestCredential(ctx, c, account)
@@ -494,6 +495,10 @@ func (s *OpenAIGatewayService) ForwardAsAnthropic(
 	// 8. Handle error response with failover
 	if resp.StatusCode >= 400 {
 		respBody, upstreamMsg := s.readOpenAIUpstreamError(resp)
+		if cacheAttempt.rollback(resp.StatusCode, responsesBody, respBody) != nil {
+			retryCtx := context.WithValue(ctx, skipCompatCachePolicyKey{}, true)
+			return s.ForwardAsAnthropic(retryCtx, c, account, body, promptCacheKey, defaultMappedModel)
+		}
 		if !agentIdentityTaskRecoveryWasTried(ctx) && s.isAgentIdentityAccount(ctx, account) && isAgentIdentityTaskInvalidHTTPResponse(resp.StatusCode, respBody) {
 			expectedTaskID := account.GetCredential("task_id")
 			if err := s.recoverAgentIdentityTask(ctx, account, expectedTaskID); err != nil {

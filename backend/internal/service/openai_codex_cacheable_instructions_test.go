@@ -75,6 +75,63 @@ func TestGPT62CodexResponsesCacheableBaseInstructions(t *testing.T) {
 	}
 }
 
+func TestGPT63CodexCacheForwarding(t *testing.T) {
+	const completed = "data: " + `{"type":"response.completed","response":{"id":"resp_1","status":"completed","output":[],"usage":{"input_tokens":20,"output_tokens":1}}}` + "\n\n"
+	for _, passthrough := range []bool{false, true} {
+		for _, override := range []bool{false, true} {
+			request := map[string]any{
+				"model":  "gpt-6.3-astra",
+				"stream": true,
+				"input":  []any{codexDeveloperMessage("stable"), map[string]any{"role": "user", "content": "hello"}},
+			}
+			if !override {
+				request["prompt_cache_options"] = map[string]string{"ttl": "12h"}
+			}
+			body, err := json.Marshal(request)
+			require.NoError(t, err)
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", bytes.NewReader(body))
+			c.Request.Header.Set("User-Agent", "third-party/1.0")
+			upstream := &httpUpstreamRecorder{}
+			if override {
+				upstream.responses = append(upstream.responses, &http.Response{
+					StatusCode: http.StatusBadRequest,
+					Header:     http.Header{"Content-Type": {"application/json"}},
+					Body:       io.NopCloser(strings.NewReader(`{"detail":"Unsupported parameter: prompt_cache_options"}`)),
+				})
+			}
+			upstream.responses = append(upstream.responses, &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": {"text/event-stream"}},
+				Body:       io.NopCloser(strings.NewReader(completed)),
+			})
+			svc := &OpenAIGatewayService{cfg: &config.Config{}, httpUpstream: upstream}
+			account := &Account{
+				ID: 123, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Concurrency: 1,
+				Credentials: map[string]any{"access_token": "oauth-token", "chatgpt_account_id": "chatgpt-acc"},
+				Extra: map[string]any{
+					"openai_passthrough":                        passthrough,
+					"openai_oauth_responses_websockets_v2_mode": OpenAIWSIngressModeOff,
+				},
+			}
+			if override {
+				account.Extra["openai_prompt_cache_policy"] = "default_12h"
+			}
+			_, err = svc.Forward(context.Background(), c, account, body)
+			require.NoError(t, err)
+			require.NotEmpty(t, upstream.bodies)
+			out := gjson.ParseBytes(upstream.bodies[0])
+			require.Equal(t, "12h", out.Get("prompt_cache_options.ttl").String())
+			require.Equal(t, "stable", out.Get("input.0.content.0.text").String())
+			require.Empty(t, out.Get("instructions").String())
+			if override {
+				require.Len(t, upstream.bodies, 2)
+				require.False(t, gjson.GetBytes(upstream.lastBody, "prompt_cache_options").Exists())
+			}
+		}
+	}
+}
+
 func TestGPT62CodexInstructionPlacement(t *testing.T) {
 	const model = "gpt-6.2-sol"
 	base := defaultCodexSynthInstructions(model)

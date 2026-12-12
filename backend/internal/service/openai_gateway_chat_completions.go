@@ -386,6 +386,7 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 	// 转换路径（Chat Completions 入站 → Responses 出站）独立补齐，模型映射与服务层
 	// 改写全部完成后、构建上游请求前最后一次改写 body。
 	responsesBody = ollamaCloudClampResponsesMaxOutputTokensBody(account, upstreamModel, responsesBody)
+	responsesBody, cacheAttempt := prepareCompatPromptCache(ctx, account, upstreamModel, responsesBody)
 
 	// 5. Get access token
 	token, _, err := s.GetAccessToken(ctx, account)
@@ -432,6 +433,10 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 	// 8. Handle error response with failover
 	if resp.StatusCode >= 400 {
 		respBody, upstreamMsg, completeErrorBody := s.readOpenAIUpstreamErrorWithCompleteness(resp)
+		if cacheAttempt.rollback(resp.StatusCode, responsesBody, respBody) != nil {
+			retryCtx := context.WithValue(ctx, skipCompatCachePolicyKey{}, true)
+			return s.forwardAsChatCompletions(retryCtx, c, account, body, promptCacheKey, defaultMappedModel, compatPromptCacheTenantIsolated)
+		}
 		if !agentIdentityTaskRecoveryWasTried(ctx) && s.isAgentIdentityAccount(ctx, account) && isAgentIdentityTaskInvalidHTTPResponse(resp.StatusCode, respBody) {
 			expectedTaskID := account.GetCredential("task_id")
 			if err := s.recoverAgentIdentityTask(ctx, account, expectedTaskID); err != nil {

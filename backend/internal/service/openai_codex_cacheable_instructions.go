@@ -67,7 +67,7 @@ func normalizeCodexCacheableInstructions(reqBody map[string]any, model string, s
 			continue
 		}
 		switch message["type"] {
-		case "compaction", "compaction_summary":
+		case "compaction", "compaction_summary", "context_compaction":
 			canPrepend = false
 		}
 		switch message["role"] {

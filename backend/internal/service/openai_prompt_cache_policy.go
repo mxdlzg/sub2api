@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
@@ -51,7 +52,7 @@ func applyOpenAIPromptCachePolicy(account *Account, model string, body []byte) [
 			gjson.GetBytes(body, "previous_response_id").String() != "" {
 			return body
 		}
-		var path string
+		var path, plain string
 		index := 0
 		input := gjson.GetBytes(body, "input")
 		if !input.IsArray() {
@@ -65,7 +66,10 @@ func applyOpenAIPromptCachePolicy(account *Account, model string, body []byte) [
 			}
 			if (typ == "" || typ == "message") && item.Get("role").String() == "developer" {
 				content := item.Get("content")
-				if content.IsArray() {
+				if content.Type == gjson.String && strings.TrimSpace(content.Str) != "" {
+					path = fmt.Sprintf("input.%d.content", index)
+					plain = content.Str
+				} else if content.IsArray() {
 					for i, part := range content.Array() {
 						if part.Get("type").String() != "input_text" || strings.TrimSpace(part.Get("text").String()) == "" ||
 							part.Get("prompt_cache_breakpoint").Exists() {
@@ -82,7 +86,15 @@ func applyOpenAIPromptCachePolicy(account *Account, model string, body []byte) [
 			return body
 		}
 		var err error
-		next, err = sjson.SetRawBytes(body, path, []byte(`{"mode":"explicit","ttl":"12h"}`))
+		if plain != "" {
+			next, err = sjson.SetBytes(body, path, []any{map[string]any{
+				"type":                    "input_text",
+				"text":                    plain,
+				"prompt_cache_breakpoint": map[string]string{"mode": "explicit", "ttl": "12h"},
+			}})
+		} else {
+			next, err = sjson.SetRawBytes(body, path, []byte(`{"mode":"explicit","ttl":"12h"}`))
+		}
 		if err != nil {
 			return body
 		}
@@ -92,6 +104,21 @@ func applyOpenAIPromptCachePolicy(account *Account, model string, body []byte) [
 		return body
 	}
 	return updated
+}
+
+// Converted messages and chat requests have their own retry loops. Rebuild
+// them from the caller's original request at most once without our override.
+type skipCompatCachePolicyKey struct{}
+
+func prepareCompatPromptCache(ctx context.Context, account *Account, model string, body []byte) ([]byte, openAIPromptCacheAttempt) {
+	if ctx != nil && ctx.Value(skipCompatCachePolicyKey{}) == true {
+		return body, openAIPromptCacheAttempt{}
+	}
+	next := applyOpenAIPromptCachePolicy(account, model, body)
+	if bytes.Equal(next, body) {
+		return body, openAIPromptCacheAttempt{}
+	}
+	return next, openAIPromptCacheAttempt{original: body, edited: next}
 }
 
 // Only retry a rejected gateway edit. Keep the caller's original options,
@@ -131,6 +158,22 @@ func (a *openAIPromptCacheAttempt) rollback(status int, body, response []byte) [
 	}
 	if !strings.Contains(param, "prompt_cache_options") && !strings.Contains(param, "prompt_cache_breakpoint") {
 		return nil
+	}
+	// Diagnostics support may lag TTL support. If just the auto-comparison
+	// was rejected, keep the requested lifetime for the retry.
+	if strings.Contains(param, "comparison_response_id") &&
+		!gjson.GetBytes(a.original, "prompt_cache_options.comparison_response_id").Exists() &&
+		gjson.GetBytes(body, "prompt_cache_options.comparison_response_id").Exists() {
+		if retry, err := sjson.DeleteBytes(body, "prompt_cache_options.comparison_response_id"); err == nil {
+			if gjson.GetBytes(retry, "prompt_cache_options").Raw == "{}" && !gjson.GetBytes(a.original, "prompt_cache_options").Exists() {
+				retry = a.original
+			}
+			a.edited = retry
+			if bytes.Equal(retry, a.original) {
+				*a = openAIPromptCacheAttempt{}
+			}
+			return retry
+		}
 	}
 	original := a.original
 	*a = openAIPromptCacheAttempt{}

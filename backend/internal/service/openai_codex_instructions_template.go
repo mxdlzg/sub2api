@@ -41,6 +41,14 @@ func applyForcedCodexInstructionsTemplate(
 			if data.ExistingInstructions == rendered {
 				return false, nil
 			}
+			// Keep per-block metadata (including caller cache breakpoints).
+			// A template cannot safely collapse multiple annotated blocks.
+			if parts, ok := leading["content"].([]any); ok && len(parts) == 1 {
+				if part, ok := parts[0].(map[string]any); ok {
+					part["text"] = rendered
+					return true, nil
+				}
+			}
 			leading["content"] = []any{map[string]any{"type": "input_text", "text": rendered}}
 		} else {
 			input = insertCodexDeveloperInstructions(input, rendered)

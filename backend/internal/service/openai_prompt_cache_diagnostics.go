@@ -123,8 +123,12 @@ func (p *openAIPromptCacheComparison) observe(payload []byte, eventType string) 
 	default:
 		p.reason = "unknown"
 	}
-	p.missed = max(0, diagnostics.Get("cache_missed_tokens").Int())
-	p.reusable = max(0, diagnostics.Get("comparison_reusable_tokens").Int())
+	if n := diagnostics.Get("cache_missed_tokens").Int(); n > 0 {
+		p.missed = n
+	}
+	if n := diagnostics.Get("comparison_reusable_tokens").Int(); n > 0 {
+		p.reusable = n
+	}
 }
 
 // Called only after a successful HTTP or SSE response, once the terminal
