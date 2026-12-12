@@ -13,6 +13,10 @@ for arch in "${arches[@]}"; do
     --label "org.opencontainers.image.version=$RELEASE_VERSION"
     --label "org.opencontainers.image.revision=$RELEASE_SHA"
     --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY")
+  if [[ ${CACHEFIX_PREVIEW:-false} == true ]]; then
+    docker buildx build "${args[@]}" --tag "${registries[0]}:cachefix-preview-$arch" --push ".release-context/$arch"
+    continue
+  fi
   for registry in "${registries[@]}"; do
     args+=(--tag "$registry:$RELEASE_VERSION-$arch")
     if [[ ${SIMPLE_RELEASE:-false} == true ]]; then
@@ -26,11 +30,19 @@ for arch in "${arches[@]}"; do
   fi
   docker buildx build "${args[@]}" ".release-context/$arch"
 done
-if [[ ${DRY_RUN:-false} != true && ${SIMPLE_RELEASE:-false} != true ]]; then
+if [[ ${CACHEFIX_PREVIEW:-false} == true ]]; then
+  sources=()
+  for arch in "${arches[@]}"; do sources+=("${registries[0]}:cachefix-preview-$arch"); done
+  docker buildx imagetools create --tag "${registries[0]}:cachefix-preview" "${sources[@]}"
+elif [[ ${DRY_RUN:-false} != true && ${SIMPLE_RELEASE:-false} != true ]]; then
   major=${RELEASE_VERSION%%.*}
   minor=${RELEASE_VERSION#*.}; minor=${minor%%.*}
   for registry in "${registries[@]}"; do
-    docker buildx imagetools create \
+    aliases=()
+    if [[ "$GITHUB_REPOSITORY" == mxdlzg/sub2api && "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-cachefix\.[0-9]+$ ]]; then
+      aliases+=(--tag "$registry:cachefix")
+    fi
+    docker buildx imagetools create "${aliases[@]}" \
       --tag "$registry:$RELEASE_VERSION" --tag "$registry:latest" \
       --tag "$registry:$major.$minor" --tag "$registry:$major" \
       "$registry:$RELEASE_VERSION-amd64" "$registry:$RELEASE_VERSION-arm64"

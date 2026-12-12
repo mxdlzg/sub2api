@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       sha:
-        description: Full fix/codex-cache-v2 commit with successful CI and preview runs
+        description: Full dev commit with successful CI and preview runs
         type: string
         required: true
 
@@ -34,9 +34,11 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
-          branch=fix/codex-cache-v2
+          branch=dev
           repo="repos/$GITHUB_REPOSITORY"
           test "$(gh api "$repo/commits/$branch" --jq .sha)" = "$SHA"
+          # Never discard a stable-only commit when promoting dev.
+          gh api "$repo/compare/main...$SHA" --jq .status | grep -Ex 'ahead|identical'
           for name in backend-ci.yml release.yml; do
             run=$(gh api "$repo/actions/workflows/$name/runs?head_sha=$SHA&event=push" |
               jq -er --arg branch "$branch" --arg sha "$SHA" '
@@ -96,6 +98,7 @@ jobs:
               .Config.Labels["org.opencontainers.image.revision"] == $sha and
               .Config.Labels["org.opencontainers.image.version"] == $v'
           done
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/dev" --jq .sha)" = "$SHA"
           docker buildx imagetools create -t "$IMAGE:$VERSION" -t "$IMAGE:cachefix" -t "$IMAGE:latest" "$IMAGE@$digest"
           for tag in "$VERSION" cachefix latest; do
             test "$(docker buildx imagetools inspect "$IMAGE:$tag" | awk '$1=="Digest:" {print $2}')" = "$digest"
@@ -104,3 +107,14 @@ jobs:
           gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$SHA" --title "Sub2API $VERSION" \
             --notes "GHCR $IMAGE:$VERSION (linux/amd64, linux/arm64) · $digest · source $SHA" \
             artifacts/checksums.txt artifacts/sub2api_*.tar.gz artifacts/sub2api_*.zip
+      - name: Fast-forward main to the published commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          if [[ "$(gh api "$repo/git/ref/heads/main" --jq .object.sha)" != "$SHA" ]]; then
+            gh api --method PATCH "$repo/git/refs/heads/main" -f sha="$SHA" -F force=false --silent
+          fi
+          test "$(gh api "$repo/git/ref/heads/main" --jq .object.sha)" = "$SHA"

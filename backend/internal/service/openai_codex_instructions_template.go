@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"text/template"
+
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 )
 
 type forcedCodexInstructionsTemplateData struct {
@@ -20,12 +22,39 @@ func applyForcedCodexInstructionsTemplate(
 	templateText string,
 	data forcedCodexInstructionsTemplateData,
 ) (bool, error) {
+	input, _ := reqBody["input"].([]any)
+	continuation, _ := reqBody["previous_response_id"].(string)
+	usePrefix := openai.UsesTurnScopedInstructions(data.UpstreamModel) && strings.TrimSpace(continuation) == ""
+	var leading map[string]any
+	if usePrefix {
+		data.ExistingInstructions, leading = leadingCodexDeveloperInstructions(input)
+	}
 	rendered, err := renderForcedCodexInstructionsTemplate(templateText, data)
 	if err != nil {
 		return false, err
 	}
 	if rendered == "" {
 		return false, nil
+	}
+	if usePrefix {
+		if leading != nil {
+			if data.ExistingInstructions == rendered {
+				return false, nil
+			}
+			// Keep per-block metadata (including caller cache breakpoints).
+			// A template cannot safely collapse multiple annotated blocks.
+			if parts, ok := leading["content"].([]any); ok && len(parts) == 1 {
+				if part, ok := parts[0].(map[string]any); ok {
+					part["text"] = rendered
+					return true, nil
+				}
+			}
+			leading["content"] = []any{map[string]any{"type": "input_text", "text": rendered}}
+		} else {
+			input = insertCodexDeveloperInstructions(input, rendered)
+		}
+		reqBody["input"] = input
+		return true, nil
 	}
 
 	existing, _ := reqBody["instructions"].(string)

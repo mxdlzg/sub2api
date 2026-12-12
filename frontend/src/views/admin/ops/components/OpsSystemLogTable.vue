@@ -131,6 +131,15 @@ const formatSystemLogDetail = (row: OpsSystemLog) => {
   if (msg) parts.push(msg)
 
   const extra = row.extra || {}
+  if (msg === 'openai.prompt_cache_diagnostics' && extra.outcome === 'cache_miss') {
+    const reason = getExtraString(extra, 'reason') || 'unknown'
+    const label = t(`admin.ops.systemLogs.cacheMissReason.${reason}`)
+    parts.push(`${t('admin.ops.systemLogs.promptCacheMiss')} · ${label} (${reason})`)
+    for (const key of ['cache_missed_tokens', 'comparison_reusable_tokens', 'cached_tokens', 'ttl_30m_tokens', 'ttl_12h_tokens']) {
+      const value = getExtraString(extra, key)
+      if (value) parts.push(`${key}=${value}`)
+    }
+  }
   const statusCode = getExtraString(extra, 'status_code')
   const latencyMs = getExtraString(extra, 'latency_ms')
   const method = getExtraString(extra, 'method')

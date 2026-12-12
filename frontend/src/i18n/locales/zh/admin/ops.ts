@@ -31,6 +31,19 @@ export default {
       ready: '就绪',
       autoRefreshRemaining: '剩余 {seconds}s',
       systemLogs: {
+        promptCacheMiss: '缓存未命中',
+        cacheMissReason: {
+          tools_changed: '工具定义或顺序变化',
+          input_changed: '历史输入变化',
+          model_changed: '模型变化',
+          prompt_cache_key_changed: '缓存键变化',
+          service_tier_changed: '服务档位变化',
+          reasoning_effort_changed: '推理强度变化',
+          text_format_changed: '输出格式变化',
+          verbosity_changed: '输出详细程度变化',
+          context_compacted: '上下文已压缩',
+          unknown: '原因未知'
+        },
         title: '系统日志',
         description: '优先显示最新日志，可按条件筛选、搜索和清理。',
         queue: '队列',
@@ -361,6 +374,12 @@ export default {
           upstream_message: '上游消息',
           upstream_detail: '上游详情',
           upstream_events: '上游事件'
+        },
+        reportedHeaders: {
+          title: '身份上报请求头',
+          hint: '本次请求转发时实际发给上游的身份请求头（由账号「请求头覆写」中的变量生成），可拿去与上游逐层对账。覆写值里混有固定文本时，固定文本以 … 代替、变量以「名称=值」显示，避免密钥进入日志。',
+          copy: '复制',
+          copied: '已复制'
         },
         basicInfo: '基本信息',
         platform: '平台',

@@ -10,7 +10,7 @@ from pathlib import Path
 
 FORK = "mxdlzg/sub2api"
 UPSTREAM = "Wei-Shaw/sub2api"
-BRANCH = "fix/codex-cache-v2"
+BRANCH = "dev"
 BASE = "v0.2.28"
 CODEX = "rust-v0.177.3"
 TITLE = "[Cachefix] Sub2API、Codex 与 OpenAI API 变更追踪"
@@ -140,7 +140,7 @@ def main():
     lines = [MARKER, "## 稳定版本", "",
              f"- [Sub2API {sub}](https://github.com/{UPSTREAM}/releases/tag/{sub}) · 起始基线 `{BASE}`",
              f"- [Codex {codex}](https://github.com/openai/codex/releases/tag/{codex}) · 对照版本 `{CODEX}`",
-             f"- [维护分支](https://github.com/{FORK}/tree/{BRANCH}) · {upgrade(sub)}",
+             f"- [开发分支](https://github.com/{FORK}/tree/{BRANCH}) · {upgrade(sub)}",
              "", "## 上游补丁", ""]
     for number, description in PULLS.items():
         pr = api(UPSTREAM, f"pulls/{number}")

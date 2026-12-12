@@ -487,6 +487,48 @@ func TestUsageLogRepositoryFlushCreateBatch_CanceledRequestReturnsNotPersisted(t
 	require.True(t, service.IsUsageLogCreateNotPersisted(res.err))
 }
 
+func (s *UsageLogRepoSuite) TestCacheDiagnosisMatchesOnlyPreviousSessionUsage() {
+	user := mustCreateUser(s.T(), s.client, &service.User{Email: "cache-history@test.com"})
+	key := mustCreateApiKey(s.T(), s.client, &service.APIKey{UserID: user.ID, Key: "sk-history", Name: "history"})
+	other := mustCreateApiKey(s.T(), s.client, &service.APIKey{UserID: user.ID, Key: "sk-other-history", Name: "other"})
+	a := mustCreateAccount(s.T(), s.client, &service.Account{Name: "history-a"})
+	b := mustCreateAccount(s.T(), s.client, &service.Account{Name: "history-b"})
+	now := time.Now().UTC().Truncate(time.Second)
+	save := func(keyID, accountID int64, session string, at time.Time) int64 {
+		row := &service.UsageLog{
+			UserID: user.ID, APIKeyID: keyID, AccountID: accountID,
+			RequestID: uuid.NewString(), Model: "gpt-6.3-astra", InputTokens: 300,
+			CreatedAt: at, SessionID: &session, OpenAIWSMode: true,
+		}
+		_, err := s.repo.Create(s.ctx, row)
+		s.Require().NoError(err)
+		return row.ID
+	}
+	svc := service.NewUsageService(s.repo, nil, nil, nil)
+	save(key.ID, a.ID, "shared", now.Add(-49*time.Hour))
+	first := save(key.ID, a.ID, "shared", now.Add(-time.Minute))
+	save(other.ID, b.ID, "shared", now)
+	save(key.ID, b.ID, "different", now)
+	current := save(key.ID, b.ID, "shared", now)
+	save(key.ID, b.ID, "shared", now)
+	report, err := svc.CacheDiagnosis(s.ctx, current)
+	s.Require().NoError(err)
+	s.Require().NotNil(report.Previous)
+	s.Equal(first, report.Previous.ID)
+	s.Equal(a.ID, report.Previous.AccountID)
+	s.Equal(b.ID, report.Current.AccountID)
+	s.True(report.Current.WebSocket)
+	report, err = svc.CacheDiagnosis(s.ctx, first)
+	s.Require().NoError(err)
+	s.True(report.HasSession)
+	s.Nil(report.Previous)
+	noSession := s.createUsageLog(user, key, a, 100, 10, 0, now)
+	report, err = svc.CacheDiagnosis(s.ctx, noSession.ID)
+	s.Require().NoError(err)
+	s.False(report.HasSession)
+	s.Nil(report.Previous)
+}
+
 func (s *UsageLogRepoSuite) TestGetByID() {
 	user := mustCreateUser(s.T(), s.client, &service.User{Email: "getbyid@test.com"})
 	apiKey := mustCreateApiKey(s.T(), s.client, &service.APIKey{UserID: user.ID, Key: "sk-getbyid", Name: "k"})
@@ -945,6 +987,43 @@ func (s *UsageLogRepoSuite) TestGetAccountTodayStats() {
 	s.Require().InEpsilon(1.5, stats.StandardCost, 0.0001)
 	// user cost = SUM(actual_cost)
 	s.Require().InEpsilon(3.0, stats.UserCost, 0.0001)
+}
+
+func (s *UsageLogRepoSuite) TestAccountUpstreamErrorCounts() {
+	account := mustCreateAccount(s.T(), s.client, &service.Account{Name: "acc-upstream-errors"})
+	other := mustCreateAccount(s.T(), s.client, &service.Account{Name: "acc-upstream-errors-other"})
+
+	today := timezone.Today().Add(1 * time.Hour)
+	yesterday := today.Add(-24 * time.Hour)
+	insert := func(accountID int64, owner string, businessLimited bool, statusCode int, createdAt time.Time) {
+		_, err := s.tx.ExecContext(s.ctx, `
+			INSERT INTO ops_error_logs (
+				account_id, error_phase, error_type, severity, status_code, error_owner, is_business_limited, created_at
+			) VALUES ($1, 'upstream', 'upstream_error', 'P2', $2, $3, $4, $5)`,
+			accountID, statusCode, owner, businessLimited, createdAt,
+		)
+		s.Require().NoError(err)
+	}
+	insert(account.ID, "provider", false, 502, today)
+	insert(account.ID, "provider", false, 429, today)
+	// 故障转移后恢复的请求：最终状态码 < 400，仍计为上游错误。
+	insert(account.ID, "provider", false, 200, today)
+	insert(account.ID, "provider", false, 500, yesterday)
+	insert(account.ID, "client", false, 400, today)
+	insert(account.ID, "provider", true, 503, today)
+	insert(other.ID, "provider", false, 500, today)
+
+	counts, err := s.repo.GetAccountUpstreamErrorCountsBatch(s.ctx, []int64{account.ID, 999999}, timezone.Today())
+	s.Require().NoError(err)
+	s.Require().Equal(int64(3), counts[account.ID])
+	s.Require().Contains(counts, int64(999999))
+	s.Require().Equal(int64(0), counts[999999])
+	s.Require().NotContains(counts, other.ID)
+
+	daily, err := s.repo.GetAccountDailyUpstreamErrorCounts(s.ctx, account.ID, timezone.Today().Add(-24*time.Hour), timezone.Today().Add(24*time.Hour))
+	s.Require().NoError(err)
+	s.Require().Equal(int64(3), daily[today.Format("2006-01-02")])
+	s.Require().Equal(int64(1), daily[yesterday.Format("2006-01-02")])
 }
 
 func (s *UsageLogRepoSuite) TestDashboardAggregationConsistency() {
