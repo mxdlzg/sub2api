@@ -23,6 +23,8 @@
 
 ## 排查未命中
 
+在后台「系统日志」中搜索 `openai.prompt_cache_diagnostics` 可查看上游已确认的未命中原因及 token 数。常规命中和未返回诊断的请求不写入该索引。需启用运维日志并允许 info 级别。
+
 启用账号 extra.openai_prompt_cache_diagnostics 后，原生 HTTP Responses（含 SSE）会按分组、用户、API Key、上游账号和会话隔离前一条完成的响应 ID。仅使用显式会话头或非空 prompt_cache_key。此索引在单个实例内最多保留 1 小时，与模型缓存生命周期独立。切换实例或账号可能重新建立基线。客户端显式设置的 comparison_response_id 优先。
 
 搜索服务端日志 `openai.prompt_cache_diagnostics`，检查 outcome、reason、cached_tokens、ttl_30m_tokens 和 ttl_12h_tokens。baseline 表示建立基线，not_reported 表示未获得可用诊断，不代表缓存未命中。tools_changed、input_changed 等含义见 [缓存诊断](https://developers.openai.com/api/docs/guides/prompt-caching/diagnostics)。命中率按读量除以普通输入、写入和读取之和计算。单轮顶层 instructions 仍可能产生普通输入费用。

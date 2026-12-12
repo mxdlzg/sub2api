@@ -69,6 +69,16 @@ func TestOpsSystemLogSink_ShouldIndex(t *testing.T) {
 			want: true,
 		},
 		{
+			name:  "diagnostic miss",
+			event: &logger.LogEvent{Level: "info", Message: "openai.prompt_cache_diagnostics", Fields: map[string]any{"outcome": "cache_miss"}},
+			want:  true,
+		},
+		{
+			name:  "diagnostic hit",
+			event: &logger.LogEvent{Level: "info", Message: "openai.prompt_cache_diagnostics", Fields: map[string]any{"outcome": "cache_hit"}},
+			want:  false,
+		},
+		{
 			name:  "plain info",
 			event: &logger.LogEvent{Level: "info", Component: "app"},
 			want:  false,
