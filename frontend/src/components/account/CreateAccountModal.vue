@@ -3483,7 +3483,6 @@
       <OpenAIPromptCacheFields
         v-if="form.platform === 'openai'"
         v-model:policy="openAIPromptCache.policy"
-        v-model:diagnostics="openAIPromptCache.diagnostics"
       />
 
       <!-- OpenAI Codex namespace 工具摊平（兼容开关，仅 OAuth） -->

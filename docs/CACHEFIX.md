@@ -4,10 +4,10 @@
 
 ## 部署和账号设置
 
-- 固定版本使用 `ghcr.io/mxdlzg/sub2api:0.2.28-cachefix.2`。跟随稳定版使用 `ghcr.io/mxdlzg/sub2api:cachefix`。候选版为 `ghcr.io/mxdlzg/sub2api:cachefix-preview`，可能尚未通过全部测试。
+- 固定版本使用 `ghcr.io/mxdlzg/sub2api:0.2.28-cachefix.3`。跟随稳定版使用 `ghcr.io/mxdlzg/sub2api:cachefix`。候选版为 `ghcr.io/mxdlzg/sub2api:cachefix-preview`，可能尚未通过全部测试。
 - 升级前按上游部署说明备份 PostgreSQL。保留原配置和数据卷，修改 Compose 的 image 后拉取并重建服务。
-- 在管理后台创建或编辑 OpenAI 账号，找到提示词缓存策略。批量编辑时可仅修改时长或仅修改诊断开关。
-- 使用 Codex 且经常间隔半小时以上继续长会话时，可先给一个账号选择“未指定时使用 12 小时”，启用诊断。无需客户端另行覆盖 prompt_cache_key。
+- 在管理后台创建或编辑 OpenAI 账号，找到提示词缓存策略。可批量编辑缓存时长。
+- 使用 Codex 且经常间隔半小时以上继续长会话时，可先给一个账号选择“未指定时使用 12 小时”。无需客户端另行覆盖 prompt_cache_key。
 
 | 账号 extra.openai_prompt_cache_policy | 实际请求行为 |
 | --- | --- |
@@ -23,11 +23,11 @@
 
 ## 排查未命中
 
-在后台「系统日志」中搜索 `openai.prompt_cache_diagnostics` 可查看上游已确认的未命中原因及 token 数。常规命中和未返回诊断的请求不写入该索引。需启用运维日志并允许 info 级别。
+在管理员用量记录的 Token 列点击「诊断」，包括读取为 0 的记录。仅在点击后查询数据库，无需开启运维日志。HTTP、SSE 和 WebSocket 共用已保存的用量数据。命中率按读取量除以普通输入、缓存写入和读取之和计算。写入时长分桶已含在写入总量内。
 
-启用账号 extra.openai_prompt_cache_diagnostics 后，原生 HTTP Responses（含 SSE）会按分组、用户、API Key、上游账号和会话隔离前一条完成的响应 ID。仅使用显式会话头或非空 prompt_cache_key。此索引在单个实例内最多保留 1 小时，与模型缓存生命周期独立。切换实例或账号可能重新建立基线。客户端显式设置的 comparison_response_id 优先。
+按同一用户、API Key、分组和显式会话 ID，在此前 48 小时内查找最近一条有输入的记录。按记录时间排序，同一时间按 ID 排序。可对比上游账号、模型、连接方式、服务等级、推理强度、输入和缓存量。并发请求或分支会话的上一条记录未必对应实际复用的前缀。没有会话 ID 或无匹配记录时仅展示本次数据。
 
-搜索服务端日志 `openai.prompt_cache_diagnostics`，检查 outcome、reason、cached_tokens、ttl_30m_tokens 和 ttl_12h_tokens。baseline 表示建立基线，not_reported 表示未获得可用诊断，不代表缓存未命中。tools_changed、input_changed 等含义见 [缓存诊断](https://developers.openai.com/api/docs/guides/prompt-caching/diagnostics)。命中率按读量除以普通输入、写入和读取之和计算。单轮顶层 instructions 仍可能产生普通输入费用。
+升级后忽略原有 extra.openai_prompt_cache_diagnostics 开关，不自动添加 comparison_response_id，不再维护诊断索引。保留客户端显式传入的参数和独立的 TTL 策略。[官方诊断](https://developers.openai.com/api/docs/guides/prompt-caching/diagnostics) 需要在创建请求时指定比较对象，事后仅能用已有记录排查。点击不会重放请求，也不能确认上游缓存是否过期或工具、提示词、缓存键发生的变化。
 
 ## 维护
 

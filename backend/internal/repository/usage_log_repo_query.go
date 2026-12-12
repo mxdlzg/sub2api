@@ -22,8 +22,27 @@ import (
 const usageLogSelectColumns = "id, user_id, api_key_id, account_id, request_id, model, requested_model, upstream_model, upstream_response_model, upstream_model_mismatch, group_id, subscription_id, input_tokens, output_tokens, cache_creation_tokens, cache_read_tokens, cache_creation_5m_tokens, cache_creation_1h_tokens, image_output_tokens, image_output_cost, image_input_tokens, image_input_cost, input_cost, output_cost, cache_creation_cost, cache_read_cost, total_cost, actual_cost, rate_multiplier, account_rate_multiplier, billing_type, request_type, stream, openai_ws_mode, duration_ms, first_token_ms, user_agent, ip_address, image_count, image_size, image_input_size, image_output_size, image_size_source, image_size_breakdown, video_count, video_resolution, video_duration_seconds, service_tier, reasoning_effort, requested_reasoning_effort, inbound_endpoint, upstream_endpoint, cache_ttl_overridden, long_context_billing_applied, channel_id, model_mapping_chain, billing_tier, billing_mode, account_stats_cost, upstream_request_id, session_id, native_compaction_v2, cache_creation_30m_tokens, cache_creation_12h_tokens, created_at"
 
 func (r *usageLogRepository) GetByID(ctx context.Context, id int64) (log *service.UsageLog, err error) {
-	query := "SELECT " + usageLogSelectColumns + " FROM usage_logs WHERE id = $1"
-	rows, err := r.sql.QueryContext(ctx, query, id)
+	return r.queryOneUsageLog(ctx, "SELECT "+usageLogSelectColumns+" FROM usage_logs WHERE id = $1", id)
+}
+
+// PreviousCacheUsage is an on-demand, bounded lookup. Match the explicit
+// session across accounts and models so that routing changes remain visible.
+func (r *usageLogRepository) PreviousCacheUsage(ctx context.Context, row *service.UsageLog) (*service.UsageLog, error) {
+	if row.SessionID == nil || strings.TrimSpace(*row.SessionID) == "" {
+		return nil, service.ErrUsageLogNotFound
+	}
+	const query = `SELECT ` + usageLogSelectColumns + ` FROM usage_logs
+		WHERE api_key_id = $1 AND user_id = $2 AND group_id IS NOT DISTINCT FROM $3
+		  AND session_id = $4 AND created_at >= $5 AND created_at <= $6
+		  AND (created_at, id) < ($6, $7)
+		  AND (input_tokens > 0 OR cache_read_tokens > 0 OR cache_creation_tokens > 0)
+		ORDER BY created_at DESC, id DESC LIMIT 1`
+	return r.queryOneUsageLog(ctx, query, row.APIKeyID, row.UserID, row.GroupID, *row.SessionID,
+		row.CreatedAt.Add(-48*time.Hour), row.CreatedAt, row.ID)
+}
+
+func (r *usageLogRepository) queryOneUsageLog(ctx context.Context, query string, args ...any) (log *service.UsageLog, err error) {
+	rows, err := r.sql.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

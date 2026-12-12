@@ -13,12 +13,15 @@ vi.mock('@/utils/ipGeoLookup', () => ipGeoMocks)
 vi.mock('@/stores/app', () => ({ useAppStore: () => appStoreMocks }))
 
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 
 import en from '@/i18n/locales/en/admin/resources'
 import zh from '@/i18n/locales/zh/admin/resources'
 import UsageTable from '../UsageTable.vue'
+
+const diagnose = vi.hoisted(() => vi.fn())
+vi.mock('@/api/admin/usage', () => ({ getCacheDiagnosis: diagnose }))
 
 let locale: 'en' | 'zh' = 'en'
 const localizedMessages: Record<'en' | 'zh', Record<string, string>> = {
@@ -145,6 +148,37 @@ const baseImageRow = {
 }
 
 describe('admin UsageTable tooltip', () => {
+  it('only fetches a comparison on click, including for zero cache reads', async () => {
+    const row = {
+      ...baseImageRow, id: 12, account_id: 2, image_count: 0, billing_mode: 'token',
+      input_tokens: 8000, created_at: '2026-12-12T12:00:00Z'
+    }
+    diagnose.mockResolvedValueOnce({
+      current: row, has_session: true,
+      previous: { ...row, id: 11, account_id: 1, cache_read_tokens: 4000, created_at: '2026-12-12T11:00:00Z' }
+    })
+    const wrapper = mount(UsageTable, {
+      props: { data: [row], loading: false, columns: [] },
+      global: { stubs: {
+        DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true,
+        BaseDialog: { template: '<div><slot /></div>' }
+      } }
+    })
+    try {
+      expect(wrapper.text()).toContain('0.0%')
+      expect(diagnose).not.toHaveBeenCalled()
+      await wrapper.get('[data-testid="cache-diagnosis"]').trigger('click')
+      await flushPromises()
+      expect(diagnose).toHaveBeenCalledTimes(1)
+      expect(diagnose.mock.calls[0][0]).toBe(12)
+      expect(wrapper.text()).toContain('usage.cacheDiagnosis.zero')
+      expect(wrapper.text()).toContain('usage.cacheDiagnosis.route')
+      expect(wrapper.text()).toContain('33.3%')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('counts cache writes exactly once in the prompt hit rate and shows reported write durations', () => {
     const row = {
       ...baseImageRow, image_count: 0, billing_mode: 'token', input_tokens: 100, output_tokens: 1000,

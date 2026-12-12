@@ -130,7 +130,6 @@
       <OpenAIPromptCacheFields
         v-if="allOpenAIPassthroughCapable"
         v-model:policy="openAIPromptCache.policy"
-        v-model:diagnostics="openAIPromptCache.diagnostics"
         bulk
       />
 
@@ -1767,7 +1766,7 @@ const enableOpenAIPassthrough = ref(false)
 const enableOpenAIPassthroughModelFilter = ref(false)
 const enableOpenAIFlattenNamespaces = ref(false)
 const enableOpenAILongContextBilling = ref(false)
-const openAIPromptCache = ref<OpenAIPromptCacheSettings>({ policy: '', diagnostics: null })
+const openAIPromptCache = ref<OpenAIPromptCacheSettings>({ policy: '' })
 const enableOpenAIImageSizeTiers = ref(false)
 const enableOpenAIEndpointCapabilities = ref(false)
 const enableOpenAIResponsesMode = ref(false)
@@ -2111,9 +2110,8 @@ const buildUpdatePayload = (): Record<string, unknown> | null => {
   }
 
   if (allOpenAIPassthroughCapable.value) {
-    const { policy, diagnostics } = openAIPromptCache.value
+    const { policy } = openAIPromptCache.value
     if (policy !== '') ensureExtra().openai_prompt_cache_policy = policy
-    if (diagnostics !== null) ensureExtra().openai_prompt_cache_diagnostics = diagnostics
   }
 
   // 同时校验可见性：勾选后又改了目标筛选条件时，不应把该键写到非 OAuth 账号上
@@ -2344,7 +2342,7 @@ const handleSubmit = async () => {
     enableBaseUrl.value ||
     enableOpenAIPassthrough.value ||
     (enableOpenAIPassthroughModelFilter.value && allOpenAIPassthroughCapable.value) ||
-    (allOpenAIPassthroughCapable.value && (openAIPromptCache.value.policy !== '' || openAIPromptCache.value.diagnostics !== null)) ||
+    (allOpenAIPassthroughCapable.value && openAIPromptCache.value.policy !== '') ||
     enableOpenAIFlattenNamespaces.value ||
     (enableOpenAILongContextBilling.value && allOpenAIPassthroughCapable.value) ||
     (enableOpenAIImageSizeTiers.value && allOpenAIPassthroughCapable.value) ||
@@ -2513,7 +2511,7 @@ watch(
       enableOpenAIPassthroughModelFilter.value = false
       enableOpenAIFlattenNamespaces.value = false
       enableOpenAILongContextBilling.value = false
-      openAIPromptCache.value = { policy: '', diagnostics: null }
+      openAIPromptCache.value = { policy: '' }
       enableOpenAIImageSizeTiers.value = false
       enableOpenAIEndpointCapabilities.value = false
       enableOpenAIResponsesMode.value = false

@@ -394,11 +394,9 @@ describe('EditAccountModal', () => {
     checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
     const wrapper = mountModal(account)
     const policy = wrapper.get<HTMLSelectElement>('[data-testid="openai-prompt-cache-policy"]')
-    const diagnostics = wrapper.get<HTMLInputElement>('[data-testid="openai-prompt-cache-diagnostics"]')
+    expect(wrapper.find('[data-testid="openai-prompt-cache-diagnostics"]').exists()).toBe(false)
     expect(policy.element.value).toBe('mixed')
-    expect(diagnostics.element.checked).toBe(true)
     await policy.setValue('inherit')
-    await diagnostics.setValue(false)
     await wrapper.get('#edit-account-form').trigger('submit.prevent')
     await flushPromises()
     const extra = updateAccountMock.mock.calls[0]?.[1]?.extra

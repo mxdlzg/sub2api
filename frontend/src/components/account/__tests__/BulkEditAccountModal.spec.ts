@@ -492,7 +492,7 @@ describe('BulkEditAccountModal', () => {
     })
   })
 
-  it('批量设置缓存时长或关闭诊断时，各自独立更新', async () => {
+  it('批量设置缓存时长，不再提供自动诊断', async () => {
     const targets = { selectedPlatforms: ['openai'], selectedTypes: ['oauth', 'apikey'] }
     const policy = mountModal(targets)
     await policy.get('[data-testid="openai-prompt-cache-policy"]').setValue('force_12h')
@@ -501,16 +501,8 @@ describe('BulkEditAccountModal', () => {
     expect(adminAPI.accounts.bulkUpdate).toHaveBeenLastCalledWith([1, 2], {
       extra: { openai_prompt_cache_policy: 'force_12h' }
     })
+    expect(policy.find('[data-testid="openai-prompt-cache-diagnostics"]').exists()).toBe(false)
     policy.unmount()
-
-    const diagnostics = mountModal(targets)
-    await diagnostics.get('[data-testid="openai-prompt-cache-diagnostics"]').setValue('false')
-    await diagnostics.get('#bulk-edit-account-form').trigger('submit.prevent')
-    await flushPromises()
-    expect(adminAPI.accounts.bulkUpdate).toHaveBeenLastCalledWith([1, 2], {
-      extra: { openai_prompt_cache_diagnostics: false }
-    })
-    diagnostics.unmount()
 
     const mixed = mountModal({ ...targets, selectedPlatforms: ['openai', 'anthropic'] })
     expect(mixed.find('[data-testid="openai-prompt-cache-policy"]').exists()).toBe(false)

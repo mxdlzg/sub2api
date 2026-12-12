@@ -9,6 +9,34 @@ import type { EndpointStat } from '@/types'
 
 // ==================== Types ====================
 
+export interface UsageCacheSample {
+  id: number
+  created_at: string
+  account_id: number
+  model: string
+  response_model: string | null
+  service_tier: string | null
+  reasoning_effort: string | null
+  websocket: boolean
+  compaction: boolean
+  input_tokens: number
+  cache_read_tokens: number
+  cache_creation_tokens: number
+  cache_creation_30m_tokens: number
+  cache_creation_12h_tokens: number
+}
+
+export interface UsageCacheDiagnosis {
+  current: UsageCacheSample
+  previous: UsageCacheSample | null
+  has_session: boolean
+}
+
+export async function getCacheDiagnosis(id: number, signal?: AbortSignal) {
+  const { data } = await apiClient.get<UsageCacheDiagnosis>(`/admin/usage/${id}/cache-diagnosis`, { signal })
+  return data
+}
+
 export interface AdminUsageStatsResponse {
   total_requests: number
   total_input_tokens: number

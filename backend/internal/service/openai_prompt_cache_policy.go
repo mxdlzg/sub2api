@@ -133,9 +133,6 @@ func (s *OpenAIGatewayService) prepareHTTPPromptCache(c *gin.Context, account *A
 		return body, openAIPromptCacheAttempt{}
 	}
 	next := applyOpenAIPromptCachePolicy(account, model, body)
-	if enabled, _ := account.Extra["openai_prompt_cache_diagnostics"].(bool); enabled && supportsOpenAIPromptCacheOptions(account, model) {
-		next = s.preparePromptCacheComparison(c, account, next)
-	}
 	if bytes.Equal(next, body) {
 		return body, openAIPromptCacheAttempt{}
 	}
@@ -158,22 +155,6 @@ func (a *openAIPromptCacheAttempt) rollback(status int, body, response []byte) [
 	}
 	if !strings.Contains(param, "prompt_cache_options") && !strings.Contains(param, "prompt_cache_breakpoint") {
 		return nil
-	}
-	// Diagnostics support may lag TTL support. If just the auto-comparison
-	// was rejected, keep the requested lifetime for the retry.
-	if strings.Contains(param, "comparison_response_id") &&
-		!gjson.GetBytes(a.original, "prompt_cache_options.comparison_response_id").Exists() &&
-		gjson.GetBytes(body, "prompt_cache_options.comparison_response_id").Exists() {
-		if retry, err := sjson.DeleteBytes(body, "prompt_cache_options.comparison_response_id"); err == nil {
-			if gjson.GetBytes(retry, "prompt_cache_options").Raw == "{}" && !gjson.GetBytes(a.original, "prompt_cache_options").Exists() {
-				retry = a.original
-			}
-			a.edited = retry
-			if bytes.Equal(retry, a.original) {
-				*a = openAIPromptCacheAttempt{}
-			}
-			return retry
-		}
 	}
 	original := a.original
 	*a = openAIPromptCacheAttempt{}

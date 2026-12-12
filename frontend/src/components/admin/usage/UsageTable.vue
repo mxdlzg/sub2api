@@ -180,10 +180,10 @@
                   <span class="font-medium text-gray-900 dark:text-white">{{ row.output_tokens?.toLocaleString() || 0 }}</span>
                 </div>
               </div>
-              <div v-if="row.cache_read_tokens > 0 || row.cache_creation_tokens > 0" class="flex items-center gap-2">
-                <div v-if="row.cache_read_tokens > 0" class="inline-flex items-center gap-1">
+              <div v-if="row.cache_read_tokens > 0 || row.cache_creation_tokens > 0 || row.input_tokens > 0" class="flex items-center gap-2">
+                <div class="inline-flex items-center gap-1">
                   <svg class="h-3.5 w-3.5 text-sky-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4" /></svg>
-                  <span class="font-medium text-sky-600 dark:text-sky-400">{{ formatCacheTokens(row.cache_read_tokens) }}</span>
+                  <span v-if="row.cache_read_tokens" class="font-medium text-sky-600 dark:text-sky-400">{{ formatCacheTokens(row.cache_read_tokens) }}</span>
                   <span class="text-xs text-gray-500 dark:text-gray-400" :title="t('usage.cacheHitRate')">{{ cacheHitRate(row) }}</span>
                 </div>
                 <div v-if="row.cache_creation_tokens > 0" class="inline-flex items-center gap-1">
@@ -218,6 +218,13 @@
                 <Icon name="infoCircle" size="xs" class="text-gray-400 group-hover:text-blue-500 dark:text-gray-500 dark:group-hover:text-blue-400" />
               </div>
             </div>
+            <button
+              v-if="row.id && (row.input_tokens > 0 || row.cache_read_tokens > 0 || row.cache_creation_tokens > 0)"
+              type="button"
+              data-testid="cache-diagnosis"
+              class="shrink-0 rounded px-1 py-1 text-xs text-primary-600 hover:underline focus-visible:ring-2 dark:text-primary-400"
+              @click.stop="diagnosisId = row.id"
+            >{{ t('usage.cacheDiagnosis.action') }}</button>
           </div>
         </template>
 
@@ -327,6 +334,13 @@
       </DataTable>
     </div>
   </div>
+
+  <UsageCacheDialog
+    v-if="diagnosisId !== null"
+    :key="diagnosisId"
+    :id="diagnosisId"
+    @close="diagnosisId = null"
+  />
 
   <!-- Token Tooltip Portal -->
   <Teleport to="body">
@@ -569,6 +583,7 @@
 import { computed, nextTick, ref, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
+import UsageCacheDialog from './UsageCacheDialog.vue'
 import { formatDateTime, formatReasoningEffort, reasoningEffortValuesEqual } from '@/utils/format'
 import { getTooltipPosition } from '@/utils/floatingPanel'
 import { formatCacheTokens, formatMultiplier } from '@/utils/formatters'
@@ -734,6 +749,7 @@ const tooltipData = ref<AdminUsageLog | null>(null)
 const tokenTooltipVisible = ref(false)
 const tokenTooltipPosition = ref({ x: 0, y: 0 })
 const tokenTooltipEl = ref<HTMLElement | null>(null)
+const diagnosisId = ref<number | null>(null)
 const tokenTooltipData = ref<AdminUsageLog | null>(null)
 
 // Usage rows split raw prompt tokens into ordinary input, writes and reads.

@@ -3,13 +3,11 @@ export const OPENAI_PROMPT_CACHE_POLICIES = ['inherit', 'default_30m', 'default_
 // Empty values in the bulk editor leave that field unchanged on every account.
 export interface OpenAIPromptCacheSettings {
   policy: (typeof OPENAI_PROMPT_CACHE_POLICIES)[number] | ''
-  diagnostics: boolean | null
 }
 
 export function readOpenAIPromptCache(extra?: Record<string, unknown>): OpenAIPromptCacheSettings {
   return {
-    policy: OPENAI_PROMPT_CACHE_POLICIES.find(value => value === extra?.openai_prompt_cache_policy) ?? 'inherit',
-    diagnostics: extra?.openai_prompt_cache_diagnostics === true
+    policy: OPENAI_PROMPT_CACHE_POLICIES.find(value => value === extra?.openai_prompt_cache_policy) ?? 'inherit'
   }
 }
 
@@ -19,9 +17,5 @@ export function applyOpenAIPromptCache(extra: Record<string, unknown>, settings:
   } else {
     delete extra.openai_prompt_cache_policy
   }
-  if (settings.diagnostics) {
-    extra.openai_prompt_cache_diagnostics = true
-  } else {
-    delete extra.openai_prompt_cache_diagnostics
-  }
+  delete extra.openai_prompt_cache_diagnostics
 }

@@ -487,6 +487,48 @@ func TestUsageLogRepositoryFlushCreateBatch_CanceledRequestReturnsNotPersisted(t
 	require.True(t, service.IsUsageLogCreateNotPersisted(res.err))
 }
 
+func (s *UsageLogRepoSuite) TestCacheDiagnosisMatchesOnlyPreviousSessionUsage() {
+	user := mustCreateUser(s.T(), s.client, &service.User{Email: "cache-history@test.com"})
+	key := mustCreateApiKey(s.T(), s.client, &service.APIKey{UserID: user.ID, Key: "sk-history", Name: "history"})
+	other := mustCreateApiKey(s.T(), s.client, &service.APIKey{UserID: user.ID, Key: "sk-other-history", Name: "other"})
+	a := mustCreateAccount(s.T(), s.client, &service.Account{Name: "history-a"})
+	b := mustCreateAccount(s.T(), s.client, &service.Account{Name: "history-b"})
+	now := time.Now().UTC().Truncate(time.Second)
+	save := func(keyID, accountID int64, session string, at time.Time) int64 {
+		row := &service.UsageLog{
+			UserID: user.ID, APIKeyID: keyID, AccountID: accountID,
+			RequestID: uuid.NewString(), Model: "gpt-6.3-astra", InputTokens: 300,
+			CreatedAt: at, SessionID: &session, OpenAIWSMode: true,
+		}
+		_, err := s.repo.Create(s.ctx, row)
+		s.Require().NoError(err)
+		return row.ID
+	}
+	svc := service.NewUsageService(s.repo, nil, nil, nil)
+	save(key.ID, a.ID, "shared", now.Add(-49*time.Hour))
+	first := save(key.ID, a.ID, "shared", now.Add(-time.Minute))
+	save(other.ID, b.ID, "shared", now)
+	save(key.ID, b.ID, "different", now)
+	current := save(key.ID, b.ID, "shared", now)
+	save(key.ID, b.ID, "shared", now)
+	report, err := svc.CacheDiagnosis(s.ctx, current)
+	s.Require().NoError(err)
+	s.Require().NotNil(report.Previous)
+	s.Equal(first, report.Previous.ID)
+	s.Equal(a.ID, report.Previous.AccountID)
+	s.Equal(b.ID, report.Current.AccountID)
+	s.True(report.Current.WebSocket)
+	report, err = svc.CacheDiagnosis(s.ctx, first)
+	s.Require().NoError(err)
+	s.True(report.HasSession)
+	s.Nil(report.Previous)
+	noSession := s.createUsageLog(user, key, a, 100, 10, 0, now)
+	report, err = svc.CacheDiagnosis(s.ctx, noSession.ID)
+	s.Require().NoError(err)
+	s.False(report.HasSession)
+	s.Nil(report.Previous)
+}
+
 func (s *UsageLogRepoSuite) TestGetByID() {
 	user := mustCreateUser(s.T(), s.client, &service.User{Email: "getbyid@test.com"})
 	apiKey := mustCreateApiKey(s.T(), s.client, &service.APIKey{UserID: user.ID, Key: "sk-getbyid", Name: "k"})

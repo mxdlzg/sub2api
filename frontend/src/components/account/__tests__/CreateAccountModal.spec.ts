@@ -264,7 +264,7 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     wrapper.unmount()
   })
 
-  it('leaves prompt caching to the client by default and supports an opt-in TTL and diagnostics', async () => {
+  it('leaves prompt caching to the client by default and supports an opt-in TTL', async () => {
     const initial = await submitApiKeyAccount('openai')
     const extra = createAccountMock.mock.calls[0]?.[0]?.extra
     expect(extra).not.toHaveProperty('openai_prompt_cache_policy')
@@ -278,12 +278,11 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     await wrapper.get('[data-tour="account-form-name"]').setValue('cached')
     await wrapper.get('form input[type="password"]').setValue('synthetic-key')
     await wrapper.get('[data-testid="openai-prompt-cache-policy"]').setValue('default_12h')
-    await wrapper.get('[data-testid="openai-prompt-cache-diagnostics"]').setValue(true)
+    expect(wrapper.find('[data-testid="openai-prompt-cache-diagnostics"]').exists()).toBe(false)
     await wrapper.get('#create-account-form').trigger('submit.prevent')
     await flushPromises()
     expect(createAccountMock.mock.calls[0]?.[0]?.extra).toMatchObject({
-      openai_prompt_cache_policy: 'default_12h',
-      openai_prompt_cache_diagnostics: true
+      openai_prompt_cache_policy: 'default_12h'
     })
     wrapper.unmount()
   })
