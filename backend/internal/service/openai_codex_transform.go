@@ -303,7 +303,7 @@ func applyCodexOAuthTransformWithOptions(reqBody map[string]any, opts codexOAuth
 		}
 	}
 
-	cacheableInstructions := openai.GPT62ModelID(normalizedModel) != ""
+	cacheableInstructions := openai.UsesTurnScopedInstructions(normalizedModel)
 	if !cacheableInstructions {
 		// Older models use top-level instructions. JSON object mode also
 		// needs to retain the guidance in input.

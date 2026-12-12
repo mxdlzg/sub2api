@@ -432,7 +432,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		}
 	}
 	instructionsEmpty := requestView.InstructionsEmpty
-	cacheableCodexInstructions := account.UsesOpenAICodexProtocol() && openai.GPT62ModelID(upstreamModel) != ""
+	cacheableCodexInstructions := account.UsesOpenAICodexProtocol() && openai.UsesTurnScopedInstructions(upstreamModel)
 	if instructionsEmpty && account.UsesOpenAICodexProtocol() && !cacheableCodexInstructions && !compatMessagesBridge && !nativeCNResponses {
 		markPatchSet("instructions", defaultCodexSynthInstructions(upstreamModel))
 	}

@@ -53,7 +53,7 @@ func splitLegacyCodexBaseInstructions(instructions, base string) (string, string
 	}
 }
 
-// GPT-6.2 bills top-level instructions as uncached input. Preserve replayed
+// GPT-6.2+ bills top-level instructions as uncached input. Preserve replayed
 // messages in order and prepend only instructions known to be reusable.
 func normalizeCodexCacheableInstructions(reqBody map[string]any, model string, synthesize, compact bool) bool {
 	input, _ := reqBody["input"].([]any)
@@ -108,7 +108,7 @@ func normalizeCodexCacheableInstructions(reqBody map[string]any, model string, s
 			default:
 				return modified
 			}
-			reqBody["input"] = append([]any{codexDeveloperMessage(stable)}, input...)
+			reqBody["input"] = insertCodexDeveloperInstructions(input, stable)
 		}
 		reqBody["instructions"] = instructions
 		return true
@@ -116,12 +116,33 @@ func normalizeCodexCacheableInstructions(reqBody map[string]any, model string, s
 	return modified
 }
 
+// Responses Lite puts developer-role tool declarations before the base
+// message. Never move a declaration or mistake it for editable text.
+func codexBaseMessageIndex(input []any) int {
+	for i, item := range input {
+		message, _ := item.(map[string]any)
+		if message["type"] != "additional_tools" {
+			return i
+		}
+	}
+	return len(input)
+}
+
+func insertCodexDeveloperInstructions(input []any, text string) []any {
+	i := codexBaseMessageIndex(input)
+	out := make([]any, 0, len(input)+1)
+	out = append(out, input[:i]...)
+	out = append(out, codexDeveloperMessage(text))
+	return append(out, input[i:]...)
+}
+
 func leadingCodexDeveloperInstructions(input []any) (string, map[string]any) {
-	if len(input) == 0 {
+	i := codexBaseMessageIndex(input)
+	if i == len(input) {
 		return "", nil
 	}
-	message, ok := input[0].(map[string]any)
-	if !ok || message["role"] != "developer" {
+	message, ok := input[i].(map[string]any)
+	if !ok || message["role"] != "developer" || (message["type"] != nil && message["type"] != "message") {
 		return "", nil
 	}
 	text, lossless := extractLosslessTextFromContent(message["content"])
@@ -134,7 +155,7 @@ func leadingCodexDeveloperInstructions(input []any) (string, map[string]any) {
 // Raw forwarding paths keep the rest of the payload in its original wire
 // shape. Decode just input when a request may need an instruction rewrite.
 func normalizeCodexCacheableInstructionsBody(body []byte, model string, synthesize, compact bool) ([]byte, error) {
-	if openai.GPT62ModelID(model) == "" {
+	if !openai.UsesTurnScopedInstructions(model) {
 		return body, nil
 	}
 	fields := gjson.GetManyBytes(body, "input", "instructions", "previous_response_id")

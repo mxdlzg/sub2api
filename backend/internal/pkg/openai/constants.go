@@ -299,6 +299,12 @@ func isGPT6DateSuffix(suffix string) bool {
 	return true
 }
 
+// UsesTurnScopedInstructions reports whether Responses renders instructions
+// after input. Keep this separate from reasoning and pricing policies.
+func UsesTurnScopedInstructions(model string) bool {
+	return GPT63ModelID(model) != "" || GPT62ModelID(model) != ""
+}
+
 // GPT62ModelID returns the published model ID for local effort and compact
 // spellings. Keep disabled effort suffixes identifiable for request validation.
 func GPT62ModelID(model string) string {

@@ -155,7 +155,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 
 	if account != nil && account.UsesOpenAICodexProtocol() {
 		model := strings.TrimSpace(gjson.GetBytes(body, "model").String())
-		cacheableInstructions := openai.GPT62ModelID(model) != ""
+		cacheableInstructions := openai.UsesTurnScopedInstructions(model)
 		if !cacheableInstructions && isOpenAICodexModel(reqModel) && !gjson.GetBytes(body, "instructions").Exists() {
 			nextBody, setErr := sjson.SetBytes(body, "instructions", defaultCodexSynthInstructions(reqModel))
 			if setErr != nil {

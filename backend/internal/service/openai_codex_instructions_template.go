@@ -24,7 +24,7 @@ func applyForcedCodexInstructionsTemplate(
 ) (bool, error) {
 	input, _ := reqBody["input"].([]any)
 	continuation, _ := reqBody["previous_response_id"].(string)
-	usePrefix := openai.GPT62ModelID(data.UpstreamModel) != "" && strings.TrimSpace(continuation) == ""
+	usePrefix := openai.UsesTurnScopedInstructions(data.UpstreamModel) && strings.TrimSpace(continuation) == ""
 	var leading map[string]any
 	if usePrefix {
 		data.ExistingInstructions, leading = leadingCodexDeveloperInstructions(input)
@@ -43,7 +43,7 @@ func applyForcedCodexInstructionsTemplate(
 			}
 			leading["content"] = []any{map[string]any{"type": "input_text", "text": rendered}}
 		} else {
-			input = append([]any{codexDeveloperMessage(rendered)}, input...)
+			input = insertCodexDeveloperInstructions(input, rendered)
 		}
 		reqBody["input"] = input
 		return true, nil
