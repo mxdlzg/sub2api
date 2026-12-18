@@ -163,11 +163,6 @@ func (s *OpsSystemLogSink) shouldIndex(event *logger.LogEvent) bool {
 			return false
 		}
 	}
-	// Only opted-in, confirmed misses belong in the dashboard. Keep routine
-	// hits, baselines and missing diagnostics out of the database.
-	if event.Message == "openai.prompt_cache_diagnostics" && event.Fields["outcome"] == "cache_miss" {
-		return true
-	}
 	level := strings.ToLower(strings.TrimSpace(event.Level))
 	switch level {
 	case "warn", "warning", "error", "fatal", "panic", "dpanic":

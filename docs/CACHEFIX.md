@@ -1,10 +1,10 @@
 # Sub2API Codex 缓存版
 
-本分支基于 Sub2API v0.2.28，包含上游 [#9376](https://github.com/Wei-Shaw/sub2api/pull/9376) 的两个提交（截至 b8ef759a0）。Codex 对照版本为 0.177.3。GPT-6.2 和 GPT-6.3 的基础指令保留在 input 中，单轮指令留在顶层，兼容 Responses Lite 开头的 additional_tools。
+本分支基于 [Sub2API v0.2.30](https://github.com/Wei-Shaw/sub2api/releases/tag/v0.2.30)，Codex 对照版本为 0.179.0。GPT-6.3、HTTP 提示词前缀和模板处理沿用上游实现。WebSocket 的 Codex OAuth 请求仅对 GPT-6.2、GPT-6.3 将 input 中的 system 角色原地改为 developer，保留工具、配置更新和单轮指令的顺序。旧客户端放在顶层 instructions 的基础提示词不再自动迁移。
 
 ## 部署和账号设置
 
-- 固定版本使用 `ghcr.io/mxdlzg/sub2api:0.2.28-cachefix.3`。跟随稳定版使用 `ghcr.io/mxdlzg/sub2api:cachefix`。候选版为 `ghcr.io/mxdlzg/sub2api:cachefix-preview`，可能尚未通过全部测试。
+- 固定版本使用 `ghcr.io/mxdlzg/sub2api:0.2.30-cachefix.4`。跟随稳定版使用 `ghcr.io/mxdlzg/sub2api:cachefix`。候选版为 `ghcr.io/mxdlzg/sub2api:cachefix-preview`，可能尚未通过全部测试。
 - 升级前按上游部署说明备份 PostgreSQL。保留原配置和数据卷，修改 Compose 的 image 后拉取并重建服务。
 - 在管理后台创建或编辑 OpenAI 账号，找到提示词缓存策略。可批量编辑缓存时长。
 - 使用 Codex 且经常间隔半小时以上继续长会话时，可先给一个账号选择“未指定时使用 12 小时”。无需客户端另行覆盖 prompt_cache_key。

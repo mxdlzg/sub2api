@@ -435,7 +435,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		}
 		SetOpsUpstreamModel(c, upstreamModel)
 		if account.UsesOpenAICodexProtocol() {
-			next, instructionsErr := normalizeCodexCacheableInstructionsBody(normalized, upstreamModel, false, false)
+			next, instructionsErr := normalizeCodexWSSystemRoles(normalized, upstreamModel)
 			if instructionsErr != nil {
 				return openAIWSClientPayload{}, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "invalid websocket instructions", instructionsErr)
 			}

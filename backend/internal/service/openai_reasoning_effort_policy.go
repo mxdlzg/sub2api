@@ -1,7 +1,6 @@
 package service
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -605,48 +604,38 @@ func applyReasoningEffortPolicy(body []byte, modelOverride, maxEffort string, ma
 		changed = true
 	}
 
-	if bytes.Contains(result, []byte(responsesConfigurationUpdate)) || JSONMayEscapePlainASCII(result) {
-		input := parseRawJSONView(result).Get("input")
-		if input.IsArray() {
-			type inputEffortMutation struct {
-				index  int
-				effort string
+	// 公开 Responses API 用独立的持久推理配置，降档时不能同时保留该配置和固定档位。
+	const persistentPath = "reasoning.experimental.persistent"
+	if hasMax && openai.GPT63ModelID(requestModel) != "" && gjson.GetBytes(result, persistentPath).IsObject() {
+		if deny {
+			return body, false, &ReasoningEffortOverLimitError{Requested: "persistent", Max: canonicalMax}
+		}
+		updated, err := sjson.DeleteBytes(result, persistentPath)
+		if err != nil {
+			return body, false, err
+		}
+		if len(gjson.GetBytes(updated, "reasoning.experimental").Map()) == 0 {
+			updated, err = sjson.DeleteBytes(updated, "reasoning.experimental")
+			if err != nil {
+				return body, false, err
 			}
-			var mutations []inputEffortMutation
-			var inputPolicyErr error
-			idx := 0
-			input.ForEach(func(_, item gjson.Result) bool {
-				curIdx := idx
-				idx++
-				if item.Get("type").Str != responsesConfigurationUpdate {
-					return true
-				}
-				field := item.Get("reasoning.effort")
-				if !field.Exists() || field.Type != gjson.String {
-					return true
-				}
-				original := strings.TrimSpace(field.String())
-				if original == "" {
-					return true
-				}
-				effective, mutated, err := evaluateEffort(original)
-				if err != nil {
-					inputPolicyErr = err
-					return false
-				}
-				if mutated {
-					mutations = append(mutations, inputEffortMutation{index: curIdx, effort: effective})
-				}
-				return true
-			})
-			if inputPolicyErr != nil {
-				return body, false, inputPolicyErr
-			}
-			for _, m := range mutations {
-				updated, err := sjson.SetBytes(result, fmt.Sprintf("input.%d.reasoning.effort", m.index), m.effort)
-				if err != nil {
-					continue
-				}
+		}
+		result, err = sjson.SetBytes(updated, "reasoning.effort", canonicalMax)
+		if err != nil {
+			return body, false, err
+		}
+		changed = true
+	}
+
+	// Inspect only the active turn. Earlier updates belong to the prompt-cache prefix.
+	if lastIdx, lastEffort := latestResponsesInputEffort(result, recognizedResponsesEffort(requestModel)); lastIdx >= 0 {
+		effective, mutated, err := evaluateEffort(lastEffort)
+		if err != nil {
+			return body, false, err
+		}
+		if mutated {
+			updated, err := sjson.SetBytes(result, fmt.Sprintf("input.%d.reasoning.effort", lastIdx), effective)
+			if err == nil {
 				result = updated
 				changed = true
 			}
@@ -674,6 +663,11 @@ func applyOpenAIWSReasoningEffortPolicy(payload []byte, hooks *OpenAIWSIngressHo
 // Persistent mode ("disabled") once the frame's effective model is resolved
 // (after session-model inheritance or channel/account model_mapping).
 func enforceOpenAIWSGPT63PersistentCeiling(payload []byte, model string, hooks *OpenAIWSIngressHooks) ([]byte, error) {
+	normalized, err := normalizeGPT63ResponsesRequest(payload, model)
+	if err != nil {
+		return payload, err
+	}
+	payload = normalized
 	if hooks == nil || strings.TrimSpace(hooks.MaxReasoningEffort) == "" || openai.GPT63ModelID(model) == "" {
 		return payload, nil
 	}

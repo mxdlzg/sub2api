@@ -31,19 +31,6 @@ export default {
       ready: 'ready',
       autoRefreshRemaining: 'Remaining {seconds}s',
       systemLogs: {
-        promptCacheMiss: 'Cache miss',
-        cacheMissReason: {
-          tools_changed: 'Tool definitions or order changed',
-          input_changed: 'Earlier input changed',
-          model_changed: 'Model changed',
-          prompt_cache_key_changed: 'Cache key changed',
-          service_tier_changed: 'Service tier changed',
-          reasoning_effort_changed: 'Reasoning effort changed',
-          text_format_changed: 'Output format changed',
-          verbosity_changed: 'Verbosity changed',
-          context_compacted: 'Context compacted',
-          unknown: 'Unknown reason'
-        },
         title: 'System Logs',
         description: 'Newest logs are shown first. Filter, search, and clean up by condition.',
         queue: 'Queue',

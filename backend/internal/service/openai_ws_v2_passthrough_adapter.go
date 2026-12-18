@@ -758,7 +758,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 	if capturedSessionModel != "" && capturedSessionModel != strings.TrimSpace(gjson.GetBytes(firstClientMessage, "model").String()) {
 		firstClientMessage = s.ReplaceModelInBody(firstClientMessage, capturedSessionModel)
 	}
-	if next, policyErr := enforceOpenAIWSGPT63PersistentCeiling(firstClientMessage, capturedSessionModel, hooks); policyErr != nil {
+	if next, policyErr := enforceOpenAIWSGPT63PersistentCeiling(firstClientMessage, firstNonEmpty(capturedSessionModel, initialRequestModel), hooks); policyErr != nil {
 		return NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, policyErr.Error(), policyErr)
 	} else {
 		firstClientMessage = next
@@ -770,7 +770,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 		firstClientMessage = normalized
 	}
 	if account.UsesOpenAICodexProtocol() {
-		next, instructionsErr := normalizeCodexCacheableInstructionsBody(firstClientMessage, capturedSessionModel, false, false)
+		next, instructionsErr := normalizeCodexWSSystemRoles(firstClientMessage, capturedSessionModel)
 		if instructionsErr != nil {
 			return fmt.Errorf("normalize first websocket instructions: %w", instructionsErr)
 		}
@@ -1139,7 +1139,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 				}
 			}
 			if isResponseCreate && account.UsesOpenAICodexProtocol() {
-				next, instructionsErr := normalizeCodexCacheableInstructionsBody(payload, model, false, false)
+				next, instructionsErr := normalizeCodexWSSystemRoles(payload, model)
 				if instructionsErr != nil {
 					return payload, nil, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "invalid websocket instructions", instructionsErr)
 				}

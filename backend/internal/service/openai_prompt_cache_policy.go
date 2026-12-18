@@ -16,6 +16,32 @@ func supportsOpenAIPromptCacheOptions(account *Account, model string) bool {
 	return account != nil && account.IsOpenAI() && (isOpenAIGPT6Model(model) || isOpenAIGPT56Model(model))
 }
 
+// Raw WebSocket frames bypass the HTTP OAuth transform. Patch only input
+// roles so that tool IDs, item order and turn-scoped instructions survive.
+func normalizeCodexWSSystemRoles(body []byte, model string) ([]byte, error) {
+	if !usesCacheableCodexDeveloperPrefix(model) || !bytes.Contains(body, []byte(`"system"`)) {
+		return body, nil
+	}
+	input := parseRawJSONView(body).Get("input")
+	if !input.IsArray() {
+		return body, nil
+	}
+	next := body
+	var err error
+	index := 0
+	input.ForEach(func(_, item gjson.Result) bool {
+		if item.Get("role").Str == "system" {
+			next, err = sjson.SetBytes(next, fmt.Sprintf("input.%d.role", index), "developer")
+		}
+		index++
+		return err == nil
+	})
+	if err != nil {
+		return body, err
+	}
+	return next, nil
+}
+
 // applyOpenAIPromptCachePolicy operates on the final Responses wire shape,
 // after model mapping, Lite conversion and any instruction normalization.
 func applyOpenAIPromptCachePolicy(account *Account, model string, body []byte) []byte {
@@ -60,7 +86,7 @@ func applyOpenAIPromptCachePolicy(account *Account, model string, body []byte) [
 		}
 		input.ForEach(func(_, item gjson.Result) bool {
 			typ := item.Get("type").String()
-			if typ == "additional_tools" {
+			if typ == "additional_tools" || typ == responsesConfigurationUpdate {
 				index++
 				return true
 			}

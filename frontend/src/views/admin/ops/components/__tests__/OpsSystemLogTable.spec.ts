@@ -133,23 +133,6 @@ describe('OpsSystemLogTable host support', () => {
     expect(mockCleanupSystemLogs).toHaveBeenCalledWith(expect.objectContaining({ host: 'api-node-2' }))
   })
 
-  it('shows the reason and counts on a reported prompt cache miss', async () => {
-    mockListSystemLogs.mockResolvedValueOnce({
-      items: [{
-        id: 2, level: 'info', created_at: '2026-12-11T01:00:00Z',
-        component: 'app', message: 'openai.prompt_cache_diagnostics',
-        extra: { outcome: 'cache_miss', reason: 'tools_changed', cache_missed_tokens: 1234 },
-      }],
-      total: 1, page: 1, page_size: 20,
-    })
-    const wrapper = mount(OpsSystemLogTable, {
-      global: { stubs: { Select: SelectStub, Pagination: PaginationStub } },
-    })
-    await flushPromises()
-    expect(wrapper.text()).toContain('tools_changed')
-    expect(wrapper.text()).toContain('cache_missed_tokens=1234')
-  })
-
   it('keeps database access-log persistence opt-in', async () => {
     const wrapper = mount(OpsSystemLogTable, {
       global: {

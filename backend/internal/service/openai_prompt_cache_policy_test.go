@@ -2,13 +2,32 @@ package service
 
 import (
 	"net/http/httptest"
+	"strings"
 	"testing"
 
-	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
 )
+
+func TestCachefixWSSystemRoles(t *testing.T) {
+	const model = "gpt-6.3-astra"
+	const raw = `{"type":"response.create","instructions":"turn","input":[{"type":"additional_tools","role":"developer","id":"at_a-b"},{"type":"configuration_update"},{"role":"system","content":"base"},{"role":"user","content":"system"},{"role":"system","content":"update"}]}`
+	body := []byte(raw)
+	out, err := normalizeCodexWSSystemRoles(body, model)
+	require.NoError(t, err)
+	require.Equal(t, raw, string(body))
+	require.Equal(t, strings.ReplaceAll(raw, `"role":"system"`, `"role":"developer"`), string(out))
+	legacy, err := normalizeCodexWSSystemRoles(body, "gpt-6.1-sol")
+	require.NoError(t, err)
+	require.Equal(t, body, legacy)
+	account := &Account{Platform: PlatformOpenAI, Type: AccountTypeOAuth, Extra: map[string]any{"openai_prompt_cache_policy": "mixed"}}
+	mixed := applyOpenAIPromptCachePolicy(account, model, out)
+	require.Equal(t, "12h", gjson.GetBytes(mixed, "input.2.content.0.prompt_cache_breakpoint.ttl").String())
+	require.Equal(t, "30m", gjson.GetBytes(mixed, "prompt_cache_options.ttl").String())
+	require.Equal(t, "at_a-b", gjson.GetBytes(mixed, "input.0.id").String())
+	require.Equal(t, "turn", gjson.GetBytes(mixed, "instructions").String())
+}
 
 func TestPromptCachePolicy(t *testing.T) {
 	const model = "gpt-6.3-astra"
@@ -65,20 +84,4 @@ func TestPromptCacheHTTPFallback(t *testing.T) {
 		original, _ := s.prepareHTTPPromptCache(c, account, "gpt-6.2-sol", body, false)
 		require.Equal(t, body, original)
 	}
-}
-
-func TestGPT63ResponsesLiteDeveloperPrefix(t *testing.T) {
-	const model = "gpt-6.3-astra"
-	require.True(t, openai.UsesTurnScopedInstructions(model+"-2026-12-11"))
-	require.False(t, openai.UsesTurnScopedInstructions("gpt-6.1-sol"))
-	base := defaultCodexSynthInstructions(model)
-	tools := map[string]any{"role": "developer", "type": "additional_tools", "id": "at_1"}
-	input := []any{tools, codexDeveloperMessage(base)}
-	req := map[string]any{"input": input, "instructions": base + "\n\nOnly now"}
-	require.True(t, normalizeCodexCacheableInstructions(req, model, true, false))
-	require.Equal(t, "Only now", req["instructions"])
-	require.Equal(t, input, req["input"])
-	_, err := applyForcedCodexInstructionsTemplate(req, "Extra\n{{ .ExistingInstructions }}", forcedCodexInstructionsTemplateData{UpstreamModel: model})
-	require.NoError(t, err)
-	require.Equal(t, []any{tools, codexDeveloperMessage("Extra\n" + base)}, req["input"])
 }
