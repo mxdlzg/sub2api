@@ -11,7 +11,7 @@ from pathlib import Path
 FORK = "mxdlzg/sub2api"
 UPSTREAM = "Wei-Shaw/sub2api"
 BRANCH = "dev"
-BASE = "v0.2.30"
+BASE = "v0.2.32"
 CODEX = "rust-v0.179.0"
 TITLE = "[Cachefix] Sub2API、Codex 与 OpenAI API 变更追踪"
 MARKER = "<!-- cache-watch-v1 -->"
