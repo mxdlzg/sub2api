@@ -833,6 +833,18 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				reserve:  history.reserve,
 				disabled: !cacheTurn,
 			}
+			boundBridgeResponseID := ""
+			bridgeWriteClientMessage := func(message []byte) error {
+				if stateStore != nil {
+					eventType, eventResponseID, _ := parseOpenAIWSEventEnvelope(message)
+					if isOpenAIWSTerminalEvent(eventType) && eventResponseID != "" && boundBridgeResponseID != eventResponseID {
+						ttl := s.openAIWSResponseStickyTTL()
+						logOpenAIWSBindResponseAccountWarn(groupID, account.ID, eventResponseID, stateStore.BindResponseAccount(ctx, groupID, eventResponseID, account.ID, ttl))
+						boundBridgeResponseID = eventResponseID
+					}
+				}
+				return writeClientMessage(message)
+			}
 			result, bridgeErr := s.proxyOpenAIWSHTTPBridgeTurn(
 				ctx,
 				c,
@@ -847,7 +859,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				grokCacheIdentity,
 				turn,
 				collector,
-				writeClientMessage,
+				bridgeWriteClientMessage,
 			)
 			if bridgeErr != nil && isOpenAIWSSessionPreempted(ctx) {
 				return errOpenAIWSSessionPreempted
@@ -927,7 +939,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			if result.UpstreamTerminalEvent == "response.completed" || result.UpstreamTerminalEvent == "response.done" {
 				bridgeLastResponseID = responseID
 			}
-			if responseID != "" && stateStore != nil {
+			if responseID != "" && responseID != boundBridgeResponseID && stateStore != nil {
 				ttl := s.openAIWSResponseStickyTTL()
 				logOpenAIWSBindResponseAccountWarn(groupID, account.ID, responseID, stateStore.BindResponseAccount(ctx, groupID, responseID, account.ID, ttl))
 			}
@@ -1195,6 +1207,8 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		lastEventType := ""
 		needModelReplace := false
 		clientDisconnected := false
+		boundStickyResponseID := ""
+		boundStickySessionConn := false
 		mappedModel := ""
 		var mappedModelBytes []byte
 		if originalModel != "" {
@@ -1366,6 +1380,23 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				firstTokenMs = &ms
 			}
 			imageCounter.AddSSEData(upstreamMessage)
+
+			// Bind sticky response -> account/conn before writing the terminal
+			// event to the client so an immediate reconnect on a new socket using
+			// previous_response_id never races ahead of AfterTurn/strict-state work.
+			if (isTerminalEvent || terminateOnRelayedError) && stateStore != nil {
+				leaseConnID := strings.TrimSpace(lease.ConnID())
+				if responseID != "" && boundStickyResponseID != responseID {
+					ttl := s.openAIWSResponseStickyTTL()
+					logOpenAIWSBindResponseAccountWarn(groupID, account.ID, responseID, stateStore.BindResponseAccount(ctx, groupID, responseID, account.ID, ttl))
+					stateStore.BindResponseConn(responseID, leaseConnID, ttl)
+					boundStickyResponseID = responseID
+				}
+				if storeDisabled && sessionHash != "" && !boundStickySessionConn {
+					stateStore.BindSessionConn(groupID, sessionHash, leaseConnID, s.openAIWSSessionStickyTTL())
+					boundStickySessionConn = true
+				}
+			}
 
 			if !clientDisconnected {
 				if needModelReplace && len(mappedModelBytes) > 0 && openAIWSEventMayContainModel(eventType) && bytes.Contains(upstreamMessage, mappedModelBytes) {
@@ -2161,14 +2192,6 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			lastTurnPayload = nil
 		}
 
-		if responseID != "" && stateStore != nil {
-			ttl := s.openAIWSResponseStickyTTL()
-			logOpenAIWSBindResponseAccountWarn(groupID, account.ID, responseID, stateStore.BindResponseAccount(ctx, groupID, responseID, account.ID, ttl))
-			stateStore.BindResponseConn(responseID, connID, ttl)
-		}
-		if stateStore != nil && storeDisabled && sessionHash != "" {
-			stateStore.BindSessionConn(groupID, sessionHash, connID, s.openAIWSSessionStickyTTL())
-		}
 		if connID != "" {
 			preferredConnID = connID
 		}
