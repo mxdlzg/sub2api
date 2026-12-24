@@ -3135,6 +3135,10 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 		closeOpenAIClientWS(wsConn, coderws.StatusPolicyViolation, "unsupported websocket message type")
 		return
 	}
+	// Start the persistent client read pump immediately after reading the first
+	// message so Ping/Close control frames are handled promptly during account
+	// scheduling, slot waits, failover retries, and slow upstream turns.
+	service.StartOpenAIWSClientReader(c, wsConn)
 	if !gjson.ValidBytes(firstMessage) {
 		closeOpenAIClientWS(wsConn, coderws.StatusPolicyViolation, "invalid JSON payload")
 		return
