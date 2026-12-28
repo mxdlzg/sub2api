@@ -21,6 +21,7 @@ import (
 )
 
 type openAIWSClientFrameConn struct {
+	onIdle               func()
 	conn                 *coderws.Conn
 	reader               *openAIWSClientReader
 	controlCtx           context.Context
@@ -610,13 +611,13 @@ func (c *openAIWSClientFrameConn) ReadFrame(ctx context.Context) (coderws.Messag
 		controlCtx = c.controlCtx
 	}
 	if c.reader != nil {
-		return c.reader.ReadMessage(
+		return c.reader.readMessageWithIdle(
 			controlCtx,
 			c.interTurnIdleTimeout,
 			coderws.StatusNormalClosure,
 			"websocket idle timeout",
 			c.interTurnStarted,
-			func() bool { return c.waitingForNextTurn.Load() },
+			func() bool { return c.waitingForNextTurn.Load() }, c.onIdle,
 		)
 	}
 	msgType, payload, err := readOpenAIWSClientMessageWithTimeoutStart(
@@ -992,6 +993,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 	turnLifecycle := newOpenAIWSPassthroughTurnLifecycle(true)
 	var acceptedTurnStartedAt atomic.Pointer[time.Time]
 	clientFrameConn := &openAIWSClientFrameConn{
+		onIdle:               hooks.parkRetrySnapshot,
 		conn:                 clientConn,
 		reader:               getOrStartOpenAIWSClientReader(c, clientConn),
 		controlCtx:           ctx,

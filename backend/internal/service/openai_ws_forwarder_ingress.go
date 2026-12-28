@@ -355,7 +355,9 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			}
 			normalized = next
 		}
-		accountIdentitySourceRaw := append([]byte(nil), normalized...)
+		// Payload transformations below produce new slices. Keep the original
+		// view for bridge failover without copying every native WS frame.
+		accountIdentitySourceRaw := normalized
 		accountScopedPayload, accountScoped, scopeErr := applyCodexAccountIdentityClientMetadataRaw(normalized, codexAccountIdentitySource(c, account), getAPIKeyIDFromContext(c), codexClientSessionID(c))
 		if scopeErr != nil {
 			return openAIWSClientPayload{}, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "invalid websocket identity metadata", scopeErr)
@@ -542,15 +544,15 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		return clientConn.Write(writeCtx, coderws.MessageText, message)
 	}
 
-	readClientMessage := func() ([]byte, error) {
+	readClientMessage := func(onIdle func()) ([]byte, error) {
 		idleTimeout := s.openAIWSIngressInterTurnIdleTimeout()
-		msgType, payload, readErr := clientReader.ReadMessage(
+		msgType, payload, readErr := clientReader.readMessageWithIdle(
 			ctx,
 			idleTimeout,
 			coderws.StatusNormalClosure,
 			"websocket idle timeout",
 			nil,
-			nil,
+			nil, onIdle,
 		)
 		if readErr != nil {
 			var closeErr *OpenAIWSClientCloseError
@@ -943,7 +945,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				ttl := s.openAIWSResponseStickyTTL()
 				logOpenAIWSBindResponseAccountWarn(groupID, account.ID, responseID, stateStore.BindResponseAccount(ctx, groupID, responseID, account.ID, ttl))
 			}
-			nextClientMessage, readErr := readClientMessage()
+			nextClientMessage, readErr := readClientMessage(hooks.parkRetrySnapshot)
 			if readErr != nil {
 				if isOpenAIWSSessionPreempted(ctx) {
 					return errOpenAIWSSessionPreempted
@@ -2196,7 +2198,14 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			preferredConnID = connID
 		}
 
-		nextClientMessage, readErr := readClientMessage()
+		// Release turn-local aliases before blocking for the next frame.
+		currentPayload, currentClientPayload, currentTurnReplayInput = nil, nil, nil
+		rejectedFieldRetryState = nil
+		var packed *idleWSReplay
+		nextClientMessage, readErr := readClientMessage(func() {
+			hooks.parkRetrySnapshot()
+			packed = parkWSReplay(&lastTurnReplayInput)
+		})
 		if readErr != nil {
 			if isOpenAIWSSessionPreempted(ctx) {
 				return errOpenAIWSSessionPreempted
@@ -2218,6 +2227,13 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		nextPayload, parseErr := parseClientPayload(turn+1, nextClientMessage)
 		if parseErr != nil {
 			return parseErr
+		}
+		if packed != nil {
+			var restoreErr error
+			lastTurnReplayInput, restoreErr = packed.unpack()
+			if restoreErr != nil {
+				return fmt.Errorf("restore websocket replay history: %w", restoreErr)
+			}
 		}
 		nextRoutingFields := gjson.GetManyBytes(nextPayload.payloadRaw, "model", "service_tier")
 		if nextPayload.promptCacheKey != "" {

@@ -115,6 +115,15 @@ func (r *openAIWSClientReader) ReadMessage(
 	timeoutStart <-chan struct{},
 	timeoutActive func() bool,
 ) (coderws.MessageType, []byte, error) {
+	return r.readMessageWithIdle(controlCtx, timeout, timeoutStatus, timeoutReason, timeoutStart, timeoutActive, nil)
+}
+
+const wsIdleCompressionDelay = 10 * time.Second
+
+func (r *openAIWSClientReader) readMessageWithIdle(
+	controlCtx context.Context, timeout time.Duration, timeoutStatus coderws.StatusCode,
+	timeoutReason string, timeoutStart <-chan struct{}, timeoutActive func() bool, onIdle func(),
+) (coderws.MessageType, []byte, error) {
 	if r == nil || r.conn == nil {
 		return 0, nil, errors.New("openai websocket client connection is nil")
 	}
@@ -151,8 +160,21 @@ func (r *openAIWSClientReader) ReadMessage(
 
 	var timer *time.Timer
 	var timeoutCh <-chan time.Time
+	var idleTimer *time.Timer
+	var idleCh <-chan time.Time
 	startTimeout := func() {
-		if timeout <= 0 || (timeoutActive != nil && !timeoutActive()) {
+		if timeoutActive != nil && !timeoutActive() {
+			return
+		}
+		if onIdle != nil && (timeout <= 0 || timeout > wsIdleCompressionDelay) {
+			if idleTimer == nil {
+				idleTimer = time.NewTimer(wsIdleCompressionDelay)
+			} else {
+				idleTimer.Reset(wsIdleCompressionDelay)
+			}
+			idleCh = idleTimer.C
+		}
+		if timeout <= 0 {
 			return
 		}
 		if timer == nil {
@@ -168,10 +190,11 @@ func (r *openAIWSClientReader) ReadMessage(
 		}
 		timeoutCh = timer.C
 	}
-	if timeoutActive == nil || timeoutActive() {
-		startTimeout()
-	}
+	startTimeout()
 	defer func() {
+		if idleTimer != nil {
+			idleTimer.Stop()
+		}
 		if timer != nil {
 			timer.Stop()
 		}
@@ -197,6 +220,13 @@ func (r *openAIWSClientReader) ReadMessage(
 			}
 		case <-timeoutStart:
 			startTimeout()
+		case <-idleCh:
+			// Run on the waiting goroutine so a new turn never races replay compression.
+			idleCh = nil
+			if controlCtx.Err() == nil && (timeoutActive == nil || timeoutActive()) {
+				onIdle()
+				onIdle = nil
+			}
 		case <-timeoutCh:
 			return closeAndJoin(timeoutStatus, timeoutReason, context.DeadlineExceeded)
 		case <-controlCtx.Done():

@@ -3942,7 +3942,10 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			// Each proxy attempt starts at turn 1, and wsFirstMessage may carry
 			// a failover continuation payload rather than the initial frame.
 			resetCyberTurnBodies(wsFirstMessage)
-			err := h.gatewayService.ProxyResponsesWebSocketFromClient(wsAttemptCtx, c, wsConn, account, token, wsFirstMessage, hooks)
+			attemptHooks := *hooks
+			attemptHooks.RetrySnapshot = service.NewOpenAIWSRetrySnapshot(wsFirstMessage)
+			wsAttemptMessage = nil
+			err := h.gatewayService.ProxyResponsesWebSocketFromClient(wsAttemptCtx, c, wsConn, account, token, wsFirstMessage, &attemptHooks)
 			if err == nil {
 				reqLog.Info("openai.websocket_ingress_closed", zap.Int64("account_id", account.ID))
 				return
@@ -3955,6 +3958,15 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			var failoverErr *service.UpstreamFailoverError
 			if errors.As(err, &failoverErr) {
 				retryPayload, retryCurrentTurn := service.OpenAIWSCurrentTurnRetryPayload(err)
+				if !retryCurrentTurn {
+					var restoreErr error
+					wsAttemptMessage, restoreErr = attemptHooks.RetrySnapshot.Restore()
+					if restoreErr != nil {
+						reqLog.Error("openai.websocket_retry_snapshot_failed", zap.Error(restoreErr))
+						closeOpenAIWSFailoverExhausted(c, wsConn, failoverErr)
+						return
+					}
+				}
 				nextAttemptMessage, retrySafe := openAIWSNextAttemptMessage(wsAttemptMessage, retryPayload, retryCurrentTurn)
 				if !retrySafe {
 					closeOpenAIWSFailoverExhausted(c, wsConn, failoverErr)
