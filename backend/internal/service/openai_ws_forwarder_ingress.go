@@ -2199,7 +2199,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		}
 
 		// Release turn-local aliases before blocking for the next frame.
-		currentPayload, currentClientPayload, currentTurnReplayInput = nil, nil, nil
+		currentPayload, currentTurnReplayInput = nil, nil
 		rejectedFieldRetryState = nil
 		var packed *idleWSReplay
 		nextClientMessage, readErr := readClientMessage(func() {

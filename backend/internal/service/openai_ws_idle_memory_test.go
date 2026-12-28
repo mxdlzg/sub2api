@@ -59,7 +59,7 @@ func BenchmarkWSIdleLargeRequests(b *testing.B) {
 					done <- err
 					return
 				}
-				defer conn.CloseNow()
+				defer func() { _ = conn.CloseNow() }()
 				conn.SetReadLimit(8 << 20)
 				_, body, err := conn.Read(r.Context())
 				if err != nil {
@@ -80,10 +80,16 @@ func BenchmarkWSIdleLargeRequests(b *testing.B) {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 			defer cancel()
 			clients := make([]*coderws.Conn, 0, sessions)
+			defer func() {
+				for _, client := range clients {
+					if client != nil {
+						_ = client.CloseNow()
+					}
+				}
+			}()
 			for range sessions {
 				client, _, err := coderws.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http"), nil)
 				require.NoError(b, err)
-				defer client.CloseNow()
 				clients = append(clients, client)
 				require.NoError(b, client.Write(ctx, coderws.MessageText, payload))
 				_, _, err = client.Read(ctx)
@@ -104,8 +110,9 @@ func BenchmarkWSIdleLargeRequests(b *testing.B) {
 				require.NoError(b, pprof.WriteHeapProfile(file))
 				require.NoError(b, file.Close())
 			}
-			for _, client := range clients {
-				client.CloseNow()
+			for i, client := range clients {
+				require.NoError(b, client.CloseNow())
+				clients[i] = nil
 			}
 			for range clients {
 				select {
@@ -115,7 +122,6 @@ func BenchmarkWSIdleLargeRequests(b *testing.B) {
 				}
 			}
 			server.Close()
-			clients = nil
 			b.Logf("heap MiB: baseline %.1f max sampled after response %.1f idle %.1f closed %.1f", float64(base)/(1<<20), float64(peak)/(1<<20), float64(idle)/(1<<20), float64(heap())/(1<<20))
 		}()
 	}
